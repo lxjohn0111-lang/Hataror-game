@@ -66,9 +66,11 @@ export class Player {
       if (Input.down('KeyS') || Input.down('ArrowDown')) mz -= 1;
       if (Input.down('KeyA') || Input.down('ArrowLeft')) mx -= 1;
       if (Input.down('KeyD') || Input.down('ArrowRight')) mx += 1;
+      mx += Input.axis.x;
+      mz += Input.axis.y;
     }
     const len = Math.hypot(mx, mz);
-    if (len > 0) { mx /= len; mz /= len; }
+    if (len > 1) { mx /= len; mz /= len; }
     const running = Input.down('ShiftLeft') || Input.down('ShiftRight');
     const speed = (running ? this.runSpeed : this.walkSpeed) * (1 + this.speedBonus);
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);

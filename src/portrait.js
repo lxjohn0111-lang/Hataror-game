@@ -71,7 +71,7 @@ export function portrait(ch, mode = 'passport') {
 
 // portrait for a look without keeping the character around
 export function portraitOfLook(look, mode = 'passport') {
-  const ch = new Character(look);
+  const ch = new Character(look, { sync: true });
   const url = portrait(ch, mode);
   ch.dispose();
   return url;

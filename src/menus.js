@@ -1,7 +1,7 @@
 // Supply shop, Golden Comet restoration, end-of-shift report and pause/settings menu.
 import { G } from './core.js';
 import { Input } from './input.js';
-import { UI } from './ui.js';
+import { UI, ctl } from './ui.js';
 import { Audio } from './audio.js';
 import { SDK } from './sdk.js';
 import { UPGRADES, COMET_STAGES, RANKS, rankFor } from './data.js';
@@ -64,7 +64,7 @@ export class Menus {
         const owned = g.tools.owned.has(u.id) || s.upgrades.includes(u.id);
         const afford = s.money >= u.price;
         const req = u.id === 'drill' && !g.tools.owned.has('screwdriver') ? 'Needs a screwdriver' : '';
-        body += `<div class="item ${owned ? 'owned' : ''}"><div class="nm">${esc(u.name)}</div><div class="ds">${esc(u.desc)}</div>`;
+        body += `<div class="item ${owned ? 'owned' : ''}"><div class="nm">${esc(u.name)}</div><div class="ds">${esc(ctl(u.desc))}</div>`;
         if (req) body += `<div class="req">${req}</div>`;
         body += owned ? '<button class="btn ghost" disabled>OWNED</button>' : `<button class="btn ${afford ? 'primary' : ''}" data-buy="${u.id}" ${afford ? '' : 'disabled'}>BUY · ${formatMoney(u.price)}</button>`;
         body += '</div>';
@@ -252,14 +252,16 @@ export class Menus {
     let h = '<h1>PAUSED</h1><div style="opacity:.7;margin-bottom:10px">Border Post 7 is waiting, officer.</div>';
     h += `<div class="setting"><span>Sound volume</span><input type="range" min="0" max="1" step="0.05" value="${st.volume}" data-set="volume"></div>`;
     h += `<div class="setting"><span>Radio music</span><input type="range" min="0" max="1" step="0.05" value="${st.music}" data-set="music"></div>`;
-    h += `<div class="setting"><span>Mouse sensitivity</span><input type="range" min="0.3" max="2.5" step="0.05" value="${st.sens}" data-set="sens"></div>`;
+    h += `<div class="setting"><span>Look sensitivity</span><input type="range" min="0.3" max="2.5" step="0.05" value="${st.sens}" data-set="sens"></div>`;
     h += `<div class="setting"><span>Graphics</span><div class="opts">${['low', 'medium', 'high'].map((x) => `<span class="opt ${x === q ? 'on' : ''}" data-q="${x}">${x.toUpperCase()}</span>`).join('')}</div></div>`;
-    h += '<div class="controls-list"><div><b>WASD</b> walk · <b>Shift</b> run</div><div><b>Mouse</b> look</div><div><b>E</b> interact / talk</div><div><b>F</b> open documents</div><div><b>1–5 / wheel</b> switch tool</div><div><b>Hold LMB</b> use tool</div><div><b>Esc</b> pause</div><div>In the folder: click a field, then the matching field to compare</div></div>';
+    h += Input.touch
+      ? '<div class="controls-list"><div><b>Left stick</b> walk · push far to run</div><div><b>Drag right side</b> look</div><div><b>E</b> interact · hold to use tool</div><div><b>F</b> open documents</div><div><b>Tap a tool</b> switch tool</div><div><b>II</b> pause</div><div>In the folder: tap a field, then the matching field to compare</div></div>'
+      : '<div class="controls-list"><div><b>WASD</b> walk · <b>Shift</b> run</div><div><b>Mouse</b> look</div><div><b>E</b> interact / talk</div><div><b>F</b> open documents</div><div><b>1–5 / wheel</b> switch tool</div><div><b>Hold LMB</b> use tool</div><div><b>Esc</b> pause</div><div>In the folder: click a field, then the matching field to compare</div></div>';
     h += '<div class="report-actions"><button class="btn primary" data-act="resume">RESUME</button><button class="btn ghost" data-act="reset">RESET PROGRESS</button></div>';
     const el = $('pause-body');
     el.innerHTML = h;
     el.querySelectorAll('[data-set]').forEach((r) => r.addEventListener('input', () => { st[r.dataset.set] = +r.value; this.applySettings(); }));
-    el.querySelectorAll('[data-q]').forEach((o) => o.addEventListener('click', () => { st.quality = o.dataset.q; this.applySettings(); this.renderPause(); }));
+    el.querySelectorAll('[data-q]').forEach((o) => o.addEventListener('click', () => { st.quality = o.dataset.q; st.qualitySet = true; this.applySettings(); this.renderPause(); }));
     el.querySelector('[data-act=resume]').addEventListener('click', () => this.resume());
     const reset = el.querySelector('[data-act=reset]');
     reset.addEventListener('click', () => {

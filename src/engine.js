@@ -43,9 +43,11 @@ const GradeShader = {
 };
 
 export class Engine {
-  constructor(container) {
+  // mobile: no MSAA on the HDR target, lighter defaults (see setQuality)
+  constructor(container, { mobile = false } = {}) {
+    this.mobile = mobile;
     const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(mobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -70,7 +72,7 @@ export class Engine {
   setupComposer() {
     const r = this.renderer;
     const size = r.getDrawingBufferSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: this.mobile ? 0 : 4 });
     this.composer = new EffectComposer(r, rt);
     this.mainPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(this.mainPass);
@@ -203,11 +205,15 @@ export class Engine {
   setQuality(q) {
     this.quality = q;
     const r = this.renderer;
-    r.setPixelRatio(q === 'low' ? 0.75 : q === 'medium' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    const dpr = window.devicePixelRatio || 1;
+    // phones have dense screens but weak GPUs: render below native resolution
+    const pr = this.mobile ? { low: 0.7, medium: Math.min(dpr, 1), high: Math.min(dpr, 1.5) } : { low: 0.75, medium: 1, high: Math.min(dpr, 1.5) };
+    r.setPixelRatio(pr[q] ?? 1);
     r.shadowMap.enabled = q !== 'low';
-    this.sun.shadow.mapSize.set(q === 'high' ? 2048 : 1024, q === 'high' ? 2048 : 1024);
+    const ms = q === 'high' && !this.mobile ? 2048 : 1024;
+    this.sun.shadow.mapSize.set(ms, ms);
     if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
-    this.bloom.enabled = q !== 'low';
+    this.bloom.enabled = q === 'high' || (q === 'medium' && !this.mobile);
     this.resize();
   }
 

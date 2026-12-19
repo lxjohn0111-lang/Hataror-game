@@ -1,7 +1,7 @@
 // Funny little humans: one continuous SDF-sculpted, skinned body per character
 // (no separate limb parts), with eyes, brows, moustaches, hats and procedural animation.
 import * as THREE from 'three';
-import { meshShape, hex } from './sdf.js';
+import { meshShape, meshAsync, hex } from './sdf.js';
 import { mulberry32, clamp } from './util.js';
 
 const BONES = ['root', 'hips', 'spine', 'chest', 'neck', 'head',
@@ -171,9 +171,19 @@ function stdMat(color, rough = 0.85, extra = {}) {
   if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial({ color, roughness: rough, ...extra }));
   return matCache.get(key);
 }
+// stand-in until the worker delivers the body: one degenerate triangle with skinning attributes
+function placeholderGeo() {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(9), 3));
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(12), 4));
+  g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), 4));
+  return g;
+}
 const accessoryCache = new Map();
 function cachedShape(key, prims, palette, cell = 0.006) {
-  if (!accessoryCache.has(key)) accessoryCache.set(key, meshShape(prims, { cell, palette, ao: true, aoStep: 0.01 }));
+  if (!accessoryCache.has(key)) accessoryCache.set(key, meshShape(prims, { cell, palette, ao: true, aoStep: 0.01, detail: 1 }));
   return accessoryCache.get(key);
 }
 const vcMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
@@ -274,7 +284,9 @@ function hatMesh(type, L, hr) {
 let charSeq = 0;
 
 export class Character {
-  constructor(look) {
+  // sync: mesh on this thread right away (portraits); otherwise the body is meshed in the
+  // worker pool and swapped in when ready (this.ready)
+  constructor(look, { sync = false } = {}) {
     this.look = look;
     this.id = ++charSeq;
     this.group = new THREE.Group();
@@ -301,9 +313,17 @@ export class Character {
     const { bones, list } = makeSkeleton(L);
     this.bones = bones;
     palette.skin = palette.skin.map((v) => Math.min(1, v * 1.12));
-    const geo = meshShape(prims, { cell: 0.021, palette, bones: BONE_INDEX, colorNoise: 0.03, aoStep: 0.03 });
+    // faces are seen up close: always full detail, even on phones
+    const mopts = { cell: 0.021, palette, bones: BONE_INDEX, colorNoise: 0.03, aoStep: 0.03, detail: 1 };
+    const geo = sync ? meshShape(prims, mopts) : placeholderGeo();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
     const mesh = new THREE.SkinnedMesh(geo, mat);
+    this.ready = sync ? Promise.resolve() : meshAsync(prims, mopts).then((g) => {
+      if (this.disposed) { g.dispose(); return; }
+      mesh.geometry.dispose();
+      mesh.geometry = g;
+      mesh.boundingSphere = mesh.boundingBox = null; // recomputed for raycasts
+    });
     mesh.add(bones.root);
     mesh.updateMatrixWorld(true);
     mesh.bind(new THREE.Skeleton(list));
@@ -534,6 +554,7 @@ export class Character {
   }
 
   dispose() {
+    this.disposed = true;
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
   }

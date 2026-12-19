@@ -17,7 +17,9 @@ import { Audio } from './audio.js';
 import { SDK } from './sdk.js';
 import { TOOLS } from './data.js';
 import { clamp } from './util.js';
-import { texturesReady } from './textures.js';
+import { texturesReady, setTextureScale } from './textures.js';
+import { setMeshDetail } from './sdf.js';
+import { Touch, fitUI } from './touch.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -58,9 +60,14 @@ async function boot() {
   setLoad(0.03, 'Contacting HQ…');
   await withTimeout(SDK.init(), 4000);
   SDK.loadingStart();
+  fitUI();
+  window.addEventListener('resize', fitUI);
+  // phones: coarser meshes and half-size textures keep loading and frame times down
+  const mobile = Touch.mobile || SDK.isMobile();
+  if (mobile) { setMeshDetail(1.3); setTextureScale(0.5); }
   setLoad(0.06, 'Pouring concrete…');
   await frame();
-  const engine = new Engine($('app'));
+  const engine = new Engine($('app'), { mobile });
   G.engine = engine;
   G.scene = engine.scene;
   G.camera = engine.camera;
@@ -81,6 +88,7 @@ async function boot() {
   await frame();
   const player = new Player(engine.camera);
   G.player = player;
+  player.update(1 / 60); // place the camera at the post before the first frame
 
   if (params.get('test')) return runTest(engine, player);
 
@@ -108,7 +116,8 @@ async function boot() {
   SDK.onMute = (m) => Audio.setMuted(m);
   SDK.onPauseForAd = (on) => { Audio.duck(on); G.adPaused = on; };
   player.sensitivity = 0.0022 * st.sens;
-  if (st.quality !== 'high') engine.setQuality(st.quality);
+  if (mobile && !st.qualitySet) st.quality = 'medium';
+  if (st.quality !== 'high' || mobile) engine.setQuality(st.quality);
   player.onStep = (run) => Audio.sfx('step', { run });
 
   await texturesReady();
@@ -130,7 +139,7 @@ async function boot() {
     Audio.setMuted(Audio.muted);
     if (!started) {
       started = true;
-      document.querySelector('#hint .hint-title').textContent = 'CLICK TO CONTINUE';
+      document.querySelector('#hint .hint-title').textContent = Input.touch ? 'TAP TO CONTINUE' : 'CLICK TO CONTINUE';
       game.startDay();
       game.tutorialStep('start');
       if (game.upgradeSet.has('radio')) Audio.radio(true, 1);
@@ -141,6 +150,22 @@ async function boot() {
     start();
     Input.lock();
   });
+  // touch layout: the overlay starts the shift on the first tap and owns the pause button
+  const touchHint = () => {
+    document.querySelector('#hint .hint-title').textContent = started ? 'TAP TO CONTINUE' : 'TAP TO START YOUR SHIFT';
+    document.querySelector('#hint .hint-keys').innerHTML = '<span><b>LEFT STICK</b> move</span><span><b>DRAG</b> look</span><span><b>E</b> interact · hold to use</span><span><b>F</b> documents</span><span><b>TAP A TOOL</b> switch</span>';
+  };
+  Touch.init({
+    onTap: () => { if (!menus.anyOpen() && !game.folder.isOpen) start(); },
+    onPause: () => { if (started && !menus.anyOpen() && !game.folder.isOpen && !game.ending) menus.openPause(); },
+    isStarted: () => started,
+    onEnable: touchHint,
+  });
+  tools.onSlot = (id) => {
+    if (game.driving || game.folder.isOpen) return;
+    if (!tools.setTool(id)) UI.toast(`${TOOLS.find((t) => t.id === id).name}: order it from the supply phone`, 'bad');
+    else Audio.sfx('click');
+  };
   window.addEventListener('lockchange', (e) => {
     if (e.detail) return;
     // pointer lock lost while playing (Esc) → pause menu
@@ -171,7 +196,7 @@ async function boot() {
     G.dt = dt;
     G.time += dt;
     if (G.windUniform) G.windUniform.value = G.time;
-    const paused = G.paused || G.adPaused || !started;
+    const paused = G.paused || G.adPaused || !started || Touch.blocked;
     const folderOpen = game.folder.isOpen;
     const evening = clamp((game.minutes - 16.5 * 60) / 90, 0, 1) || 0;
     if (!paused) {
@@ -216,7 +241,7 @@ async function boot() {
     simulate(dt);
     const folderOpen = game.folder.isOpen;
     document.body.classList.toggle('driving', !!game.driving);
-    $('hint').classList.toggle('hidden', Input.locked || (Input.fallback && started) || menus.anyOpen() || folderOpen || game.ending || !!window.__noHint);
+    $('hint').classList.toggle('hidden', Input.locked || ((Input.fallback || Input.touch) && started) || menus.anyOpen() || folderOpen || game.ending || !!window.__noHint);
     if (window.__camOverride) { const o = window.__camOverride; engine.camera.position.set(...o.p); engine.camera.lookAt(...o.t); }
     if (!window.__noRender) engine.render(G.time);
     Input.endFrame();

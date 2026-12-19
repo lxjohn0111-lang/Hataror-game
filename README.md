@@ -1,6 +1,6 @@
-# HATÁRŐR: Border Guard
+# Checkpoint Zolvania
 
-A cozy, funny first-person border-inspector game for the browser, built for CrazyGames.
+A cozy, funny first-person border-inspector game for the browser, built for CrazyGames. Plays on desktop (keyboard and mouse) and on phones and tablets (touch).
 
 You are a cadet at Border Post 7 on the misty pine-forest pass into the fictional country of **Zolvania**, in 1987. Check papers, search vehicles for "contraband" (smuggled caviar, bootleg cassettes, a very loud parrot), approve, deny or arrest, and chase the runaways. Every Zolt (Ƶ) you earn goes towards your dream: restoring the legendary **Golden Comet** convertible in your carport.
 
@@ -37,6 +37,8 @@ The setting, characters, documents, vehicles and art are all original. Every mod
 | Esc | pause / settings |
 | In vehicles | W/S drive, A/D steer, Space handbrake, E to park |
 
+On touch screens: a floating stick on the left half moves you (push it all the way to run, or to drive), dragging on the right half looks around, **E** interacts (hold it to use a tool or shine the UV lamp), **F** opens the documents, tap a tool in the hotbar to switch, and **II** pauses. Documents are dragged and compared by tapping. The game asks to be played in landscape.
+
 ## Development
 
 ```bash
@@ -46,7 +48,16 @@ npm run build     # outputs dist/ (≈1 MB, relative paths)
 npm run preview   # serve the build
 ```
 
-Debug views: `?test=chars` shows a character line-up. `?test=cars` shows every vehicle model.
+Debug views: `?test=chars` shows a character line-up. `?test=cars` shows every vehicle model. `?touch=1` forces the touch layout on a desktop browser (`?touch=0` turns it off), and `?prof` logs boot timings.
+
+### Loading
+
+Everything is generated at load time, so loading is mostly CPU work. To keep it short:
+
+- SDF meshes and the procedural textures are built in a small pool of module workers (`src/worker.js`, `src/workers.js`) with a priority queue. Boot only waits for what the first frame needs: the patrol van, the Golden Comet, one car type, the first-person hands and the textures. The other vehicle types finish in the background, and traffic only spawns types that are ready.
+- Character bodies are meshed in the workers too, so a car arriving never stalls the frame.
+- Shaders compile asynchronously where the browser supports it.
+- On phones, vehicle meshes are built about 30% coarser and textures at half size; faces and hands always stay at full detail.
 
 ## CrazyGames
 
@@ -58,7 +69,7 @@ Debug views: `?test=chars` shows a character line-up. `?test=cars` shows every v
   - cloud saves via `data`, with a localStorage fallback
 - The game runs normally when the SDK or ads are blocked.
 - To upload, zip the **contents** of `dist/` (with `index.html` at the root of the zip).
-- Desktop only (keyboard and mouse). There are no touch controls yet.
+- Desktop and mobile. On phones the game renders at a lower pixel ratio, without MSAA or bloom by default (the pause menu's quality setting can raise it), and the HUD and folder scale to the screen.
 
 ## Code map
 
@@ -73,7 +84,12 @@ Debug views: `?test=chars` shows a character line-up. `?test=cars` shows every v
 | `src/vehicles.js` | vehicle models |
 | `src/character.js` | characters |
 | `src/creatures.js` | animals |
-| `src/sdf.js` | the SDF mesher |
+| `src/sdfcore.js` | the SDF mesher (pure, runs in workers) |
+| `src/sdf.js` | three.js geometry from mesher output, `meshAsync` |
+| `src/texgen.js` | procedural texture pixels (pure, runs in workers) |
+| `src/textures.js` | textures for materials |
+| `src/workers.js`, `src/worker.js` | worker pool and worker entry |
+| `src/touch.js` | touch controls and small-screen UI scaling |
 | `src/environment.js` | the border post and forest |
 | `src/engine.js` | renderer, post-processing, sky |
 | `src/audio.js` | fully procedural WebAudio |

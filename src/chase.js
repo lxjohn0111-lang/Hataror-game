@@ -26,8 +26,9 @@ export class Drive {
 
   update(dt) {
     const v = this.v;
-    const up = Input.down('KeyW') || Input.down('ArrowUp');
-    const down = Input.down('KeyS') || Input.down('ArrowDown');
+    const ax = Input.axis;
+    const up = Input.down('KeyW') || Input.down('ArrowUp') || ax.y > 0.3;
+    const down = Input.down('KeyS') || Input.down('ArrowDown') || ax.y < -0.3;
     const left = Input.down('KeyA') || Input.down('ArrowLeft');
     const right = Input.down('KeyD') || Input.down('ArrowRight');
     const hand = Input.down('Space');
@@ -43,7 +44,9 @@ export class Drive {
     const plaza = Math.abs(this.x - 1) < 20 && Math.abs(this.z - 2) < 17;
     this.offroad = !plaza && rd > 5.5 ? 1 : 0;
     if (this.offroad) this.speed -= this.speed * 0.9 * dt;
-    const sTarget = ((left ? 1 : 0) - (right ? 1 : 0)) * 0.55 * (1 - Math.min(0.65, Math.abs(this.speed) / 34));
+    // keys steer fully; the touch stick steers proportionally
+    const steerIn = Input.axis.x ? clamp(-Input.axis.x * 1.4, -1, 1) : (left ? 1 : 0) - (right ? 1 : 0);
+    const sTarget = steerIn * 0.55 * (1 - Math.min(0.65, Math.abs(this.speed) / 34));
     this.steer = damp(this.steer, sTarget, 7, dt);
     this.h += (this.speed * Math.tan(this.steer)) / this.wheelbase * dt * (hand ? 1.6 : 1);
     this.x += Math.sin(this.h) * this.speed * dt;

@@ -1,4 +1,4 @@
-// Keyboard / mouse input with pointer lock.
+// Keyboard / mouse input with pointer lock; touch controls feed the same state (touch.js).
 export const Input = {
   keys: new Set(),
   pressed: new Set(),
@@ -9,6 +9,9 @@ export const Input = {
   wheel: 0,
   locked: false,
   fallback: false, // pointer lock refused (sandboxed frames): drag to look
+  touch: false, // on-screen touch controls
+  vkeys: new Set(), // keys held by on-screen buttons
+  axis: { x: 0, y: 0 }, // analog move stick (x right, y forward)
   canvas: null,
   enabled: true,
 
@@ -20,7 +23,7 @@ export const Input = {
       this.keys.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('blur', () => { this.keys.clear(); this.vkeys.clear(); });
     document.addEventListener('mousemove', (e) => {
       if (!this.locked && !(this.fallback && e.buttons && e.target === canvas)) return;
       this.mouseDX += e.movementX || 0;
@@ -42,6 +45,7 @@ export const Input = {
   },
 
   lock() {
+    if (this.touch) return;
     if (!this.locked && this.canvas.requestPointerLock) {
       try {
         const p = this.canvas.requestPointerLock({ unadjustedMovement: false });
@@ -50,18 +54,23 @@ export const Input = {
     } else if (!this.canvas.requestPointerLock) this.refused();
   },
   // true when the mouse can steer the view (pointer locked, or drag-to-look fallback)
-  get look() { return this.locked || this.fallback; },
+  get look() { return this.locked || this.fallback || this.touch; },
   refused() {
     if (this.locked || this.fallback) return;
     this.fallback = true;
     window.dispatchEvent(new CustomEvent('lockrefused'));
   },
-  unlock() { if (document.pointerLockElement) document.exitPointerLock(); },
+  // also called when a menu or the folder opens: on-screen controls drop what they hold
+  unlock() {
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.onUnlock?.();
+  },
 
-  down(code) { return this.enabled && this.keys.has(code); },
+  down(code) { return this.enabled && (this.keys.has(code) || this.vkeys.has(code)); },
   hit(code) { return this.enabled && this.pressed.has(code); },
   click(btn = 0) { return this.enabled && this.clicked.has(btn); },
-  held(btn = 0) { return this.enabled && this.buttons.has(btn); },
+  // the on-screen E button also counts as holding the primary button (hold-to-use, UV lamp)
+  held(btn = 0) { return this.enabled && (this.buttons.has(btn) || (btn === 0 && this.vkeys.has('KeyE'))); },
 
   endFrame() {
     this.pressed.clear();

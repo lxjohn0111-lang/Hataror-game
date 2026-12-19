@@ -1,5 +1,9 @@
 // HUD helpers: money, rank, clock, objectives, dream bar, toasts, banners, subtitles, prompts.
 import { formatMoney } from './util.js';
+import { Input } from './input.js';
+
+// control names in prompts follow the active input method
+export const ctl = (t) => (Input.touch ? String(t).replace(/LMB/g, 'E') : t);
 import { RANKS, COMET_STAGES } from './data.js';
 
 const $ = (id) => document.getElementById(id);
@@ -88,8 +92,8 @@ export const UI = {
   prompt(p) {
     const el = this.el.prompt;
     if (!p) { if (el.innerHTML) el.innerHTML = ''; this.el.cross.classList.remove('active'); return; }
-    const key = p.key ? `<b>${p.key}</b>` : '';
-    const html = `${key}<span class="${p.warn ? 'warn' : ''}">${p.text}</span>`;
+    const key = p.key ? `<b>${ctl(p.key)}</b>` : '';
+    const html = `${key}<span class="${p.warn ? 'warn' : ''}">${ctl(p.text)}</span>`;
     if (el.innerHTML !== html) el.innerHTML = html;
     this.el.cross.classList.toggle('active', !p.warn);
   },

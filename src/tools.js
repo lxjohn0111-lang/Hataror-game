@@ -94,7 +94,7 @@ export class Tools {
     };
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
     // meshed in the worker pool; the geometry is swapped in when it arrives
-    const hopts = { cell: 0.0045, palette, ao: true, aoStep: 0.008 };
+    const hopts = { cell: 0.0045, palette, ao: true, aoStep: 0.008, detail: 1 };
     this.handOpen = new THREE.Mesh(new THREE.BufferGeometry(), mat);
     this.handGrip = new THREE.Mesh(new THREE.BufferGeometry(), mat);
     this.ready = Promise.all([
@@ -187,6 +187,8 @@ export class Tools {
       const d = document.createElement('div');
       d.className = 'slot';
       d.innerHTML = `<span class="k">${t.key}</span><svg viewBox="0 0 32 32">${ICONS[t.id]}</svg><span class="nm">${t.name}</span>`;
+      // touch layout: tap a slot to switch tools
+      d.addEventListener('pointerdown', (e) => { if (G.input?.touch) { e.stopPropagation(); this.onSlot?.(t.id); } });
       bar.appendChild(d);
       this.slots[t.id] = d;
     }

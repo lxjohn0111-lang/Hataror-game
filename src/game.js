@@ -96,7 +96,7 @@ export class Game {
     G.scene.add(this.comet.group);
     addInteractable({ object: this.comet.body, range: 3.5, prompt: () => ({ key: 'E', text: this.save.comet >= COMET_STAGES.length - 1 ? 'Admire / drive the Golden Comet' : 'Restore the Golden Comet' }), use: () => this.menus?.openShop('comet') });
     // patrol van
-    const van = new Vehicle('police', { paint: { name: 'White', hex: '#e9e7e0' }, plate: 'HŐR-007', plateStyle: 'police' });
+    const van = new Vehicle('police', { paint: { name: 'White', hex: '#e9e7e0' }, plate: 'BP7-007', plateStyle: 'police' });
     van.group.position.set(-8.6, 0, 8.4);
     van.group.rotation.y = 0;
     G.scene.add(van.group);

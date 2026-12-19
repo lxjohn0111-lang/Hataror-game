@@ -2,6 +2,7 @@
 import { renderDocs, compareFields, fmtLongDate, stampSVG } from './docs.js';
 import { RULES } from './data.js';
 import { formatMoney } from './util.js';
+import { Input } from './input.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -19,7 +20,7 @@ export class Folder {
     $('btn-deny').onclick = () => this.decide('deny');
     $('btn-arrest').onclick = () => this.decide('arrest');
     $('btn-close').onclick = () => this.close();
-    this.el.addEventListener('mousedown', (e) => { if (e.target === this.el) this.close(); });
+    this.el.addEventListener('pointerdown', (e) => { if (e.target === this.el) this.close(); });
     this.zTop = 10;
   }
 
@@ -78,7 +79,7 @@ export class Folder {
     });
     const dec = !!ctx.decided;
     for (const id of ['btn-approve', 'btn-deny', 'btn-arrest']) $(id).disabled = dec;
-    $('link-hint').textContent = dec ? 'Decision made.' : 'Click a field, then a matching field or card to compare them.';
+    $('link-hint').textContent = dec ? 'Decision made.' : `${Input.touch ? 'Tap' : 'Click'} a field, then a matching field or card to compare them.`;
   }
 
   refreshBribe() {
@@ -154,24 +155,28 @@ export class Folder {
   }
 
   makeDraggable(el) {
-    let sx = 0, sy = 0, ox = 0, oy = 0, drag = false, moved = false;
-    el.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
-      drag = true; moved = false;
+    // pointer events: works for mouse and touch; deltas are divided by the folder's UI zoom
+    let sx = 0, sy = 0, ox = 0, oy = 0, drag = null, moved = false;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || drag !== null) return;
+      drag = e.pointerId; moved = false;
       sx = e.clientX; sy = e.clientY;
       ox = parseFloat(el.style.left) || 0; oy = parseFloat(el.style.top) || 0;
       el.style.zIndex = String(++this.zTop);
     });
-    window.addEventListener('mousemove', (e) => {
-      if (!drag) return;
-      const dx = e.clientX - sx, dy = e.clientY - sy;
-      if (!moved && Math.hypot(dx, dy) < 5) return;
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== drag) return;
+      const z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fz')) || 1;
+      const dx = (e.clientX - sx) / z, dy = (e.clientY - sy) / z;
+      if (!moved && Math.hypot(dx, dy) < 6) return;
       moved = true;
       el.classList.add('dragging');
       el.style.left = `${ox + dx}px`;
       el.style.top = `${oy + dy}px`;
     });
-    window.addEventListener('mouseup', () => { if (drag) { drag = false; el.classList.remove('dragging'); } });
+    const end = (e) => { if (e.pointerId === drag) { drag = null; el.classList.remove('dragging'); } };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
     // prevent field clicks after a drag
     el.addEventListener('click', (e) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
   }
