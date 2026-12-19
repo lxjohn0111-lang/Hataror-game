@@ -305,3 +305,27 @@ body.touch #subtitle { bottom: 124px; }
 @media (orientation: portrait) { body.touch #rotate { display: flex; } }
 /* the page itself never scrolls, but panels and the folder's side column can be swiped */
 .panel, .folder-right, .side-card { touch-action: pan-y; }
+
+/* ---------------------------------------------------------------- training arrows */
+#guide { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
+#guide > div { position: fixed; left: 0; top: 0; display: none; will-change: transform; }
+#guide svg path { fill: #ffc94a; stroke: #1a1206; stroke-width: 3; stroke-linejoin: round; }
+.g-tag { align-items: center; gap: 8px; padding: 6px 12px 6px 6px; margin-top: -10px; border-radius: 999px; background: rgba(16,14,8,.82);
+  border: 2px solid #ffc94a; font-size: 18px; letter-spacing: 2px; color: #ffc94a; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
+.gk { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; height: 32px; padding: 0 6px; border-radius: 7px; background: #ffc94a;
+  color: #1a1206; font-weight: 700; font-size: 20px; letter-spacing: 0; box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+.gi { font-size: 22px; padding-left: 6px; }
+.g-edge { width: 58px; height: 58px; filter: drop-shadow(0 3px 6px rgba(0,0,0,.6)); animation: gpulse .7s ease-in-out infinite alternate; }
+.g-edge svg { width: 100%; height: 100%; }
+.g-ui { flex-direction: column; align-items: center; gap: 2px; filter: drop-shadow(0 3px 6px rgba(0,0,0,.6)); }
+.g-ui svg { width: 52px; height: 52px; }
+.g-ui.up { flex-direction: column-reverse; }
+.g-ui.up svg { transform: rotate(180deg); }
+.g-ui span { display: flex; }
+.g-ring { border: 3px solid #ffc94a; border-radius: 10px; box-shadow: 0 0 0 3px rgba(26,18,6,.55), 0 0 22px rgba(255,201,74,.8); animation: gring .8s ease-in-out infinite alternate; }
+.g-pop { left: 50% !important; top: 42% !important; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; background: rgba(48,150,72,.92);
+  color: #fff; font-size: 72px; line-height: 110px; text-align: center; font-weight: 700; box-shadow: 0 0 40px rgba(80,220,120,.7); opacity: 0; }
+.g-pop.show { display: block !important; animation: gpop .9s ease-out forwards; }
+@keyframes gpulse { from { opacity: .75; } to { opacity: 1; } }
+@keyframes gring { from { opacity: .55; } to { opacity: 1; } }
+@keyframes gpop { 0% { opacity: 0; transform: scale(.4); } 20% { opacity: 1; transform: scale(1.1); } 35% { transform: scale(1); } 70% { opacity: 1; } 100% { opacity: 0; transform: scale(1.05); } }

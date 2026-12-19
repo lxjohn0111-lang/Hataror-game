@@ -14,6 +14,7 @@ import { mulberry32, formatMoney, clamp } from './util.js';
 import { Character, randomLook } from './character.js';
 import { guardLook } from './traffic.js';
 import { Vehicle, typeReady } from './vehicles.js';
+import { Guide } from './guide.js';
 
 export const DAY_START = 8 * 60, DAY_END = 18 * 60;
 const MIN_PER_SEC = 1.25; // 10 game hours ≈ 8 real minutes
@@ -38,6 +39,7 @@ export class Game {
     this.tools = tools;
     this.traffic = traffic;
     this.folder = new Folder();
+    this.guide = new Guide(G.scene);
     this.save = Object.assign(defaultSave(), SDK.load() || {});
     this.save.stats = Object.assign(defaultSave().stats, this.save.stats || {});
     this.save.settings = Object.assign(defaultSave().settings, this.save.settings || {});
@@ -220,7 +222,7 @@ export class Game {
     const forceClean = this.save.tutorial && n === 1;
     const forceViolation = this.save.tutorial && n === 2;
     const forceSmuggler = this.save.tutorial && n === 3;
-    const makeWanted = this.wanted && !this.wanted.appeared && this.minutes > this.wanted.at && this.rng() < 0.5;
+    const makeWanted = !this.save.tutorial && this.wanted && !this.wanted.appeared && this.minutes > this.wanted.at && this.rng() < 0.5;
     if (makeWanted) this.wanted.appeared = true;
     const c = generateCase({ day: this.day, rng: this.rng, rules: this.rules, tools: this.tools.owned, wanted: this.wanted, makeWanted, forceClean, forceViolation, forceSmuggler, inspector: this.events?.wantInspector(), ready: typeReady });
     const car = this.traffic.spawn(c);
@@ -312,6 +314,9 @@ export class Game {
     }
     UI.clock(Math.min(this.minutes, DAY_END), this.day);
     if (this.active?.case && this.upgradeSet.has('scanner')) UI.scanner(this.active.scan);
+    // training arrows
+    this.guide.set(this.save.tutorial ? this.guideSpec() : null);
+    this.guide.update(dt);
   }
 
   // ------------------------------------------------------------------ arrival
@@ -382,8 +387,12 @@ export class Game {
       v.root.add(l);
       car.luggage.push({ obj: l, kind: 'roofbag', contents: [], opened: false, harmless: pickR(rng, HARMLESS), roof: true });
     }
-    // contraband placement
-    if (c.smuggler) {
+    // contraband placement (training: right inside the trunk, so it pops out when opened)
+    const trunk = v.spots.find((s) => s.kind === 'lid' && s.lid === v.cargoLid);
+    if (c.smuggler && this.save.tutorial && trunk) {
+      trunk.contents.push(pickR(rng, CONTRABAND.filter((x) => x.value < 100)).id);
+      car.contrabandTotal = 1;
+    } else if (c.smuggler) {
       const slots = [];
       for (const s of v.spots) {
         if (s.kind === 'lid' && s.id !== 'glovebox') continue;
@@ -912,8 +921,10 @@ export class Game {
 
   updateObjectivesHUD() {
     if (!this.objectives) return;
-    if (this.tut && this.tut.text) {
-      UI.objectives(`TRAINING · DAY ${this.day}`, [{ text: this.tut.text }, ...this.objectives.map((o) => ({ text: o.text(o.target), done: o.done, progress: o.done ? '' : `${Math.min(this.ds[o.stat] || 0, o.target)}/${o.target}` }))]);
+    if (this.tut) {
+      // training: no reading, just progress (the arrows show what to do)
+      const n = Math.min(3, (this.ds?.processed || 0) + 1);
+      UI.objectives(`TRAINING ${n}/3`, []);
       return;
     }
     UI.objectives(`DAY ${this.day} · OBJECTIVES`, this.objectives.map((o) => ({ text: o.text(o.target), done: o.done, progress: o.done ? '' : `${Math.min(this.ds[o.stat] || 0, o.target)}/${o.target}` })));
@@ -928,29 +939,78 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ tutorial
+  // Training day: three scripted cars (clean, expired papers, smuggler). Each step is shown with
+  // arrows (see guideSpec), not text.
   tutorialStep(ev) {
     if (!this.save.tutorial) { this.tut = null; return; }
     this.tut ||= { step: 'call' };
-    const T = this.tut;
-    const steps = {
-      call: 'Press the red CALL button [E] next to the booth',
-      wait: 'Wait for the car to stop at the line',
-      ask: 'Walk to the driver\'s window and press [E]',
-      folder: 'Press [F] to inspect the documents',
-      compare: 'Compare fields (e.g. photo ↔ driver, expiry ↔ today), then APPROVE or DENY',
-      trunk: 'This one looks shifty. Open the trunk / hatch [E] and search!',
-      seize: 'Seize the contraband [E], then ARREST in the folder',
-      free: '',
-    };
+    const T = this.tut, before = T.step;
     if (ev === 'called' && T.step === 'call') T.step = 'wait';
     if (ev === 'arrived' && (T.step === 'wait' || T.step === 'call')) T.step = this.ds.processed === 2 ? 'trunk' : 'ask';
+    if (ev === 'trunk' && T.step === 'trunk') T.step = 'take';
+    if (ev === 'seized' && T.step === 'take' && !this.items.some((it) => it.car === this.active)) T.step = this.active?.docsGiven ? 'folder' : 'ask';
     if (ev === 'docs' && T.step === 'ask') T.step = 'folder';
     if (ev === 'folder' && T.step === 'folder') T.step = 'compare';
-    if (ev === 'seized' && T.step === 'trunk') T.step = 'seize';
     if (ev === 'decided') T.step = this.ds.processed >= 3 ? 'free' : 'call';
-    T.text = steps[T.step];
-    if (T.step === 'free') { this.save.tutorial = false; this.tut = null; UI.toast('Training complete! You\'re on your own now.', 'gold'); }
+    if (T.step !== before) this.guide?.pop();
+    if (T.step === 'free') {
+      this.save.tutorial = false;
+      this.tut = null;
+      this.guide?.set(null);
+      UI.banner('TRAINING COMPLETE', '');
+      Audio.sfx('levelup');
+    }
     this.updateObjectivesHUD();
+  }
+
+  // what the arrows point at for the current training step
+  guideSpec() {
+    const T = this.tut;
+    if (!T || this.driving || this.ending) return null;
+    const key = (k, w = '') => `<b class="gk">${k}</b>${w ? `<span>${w}</span>` : ''}`;
+    const car = this.active;
+    const v = car?.vehicle;
+    const wp = (obj) => obj.getWorldPosition(new THREE.Vector3());
+    if (this.folder.isOpen) {
+      if (!car || car.decided) return null;
+      const c = car.case;
+      const area = this.folder.el;
+      const found = this.folder.findings;
+      // smuggler: search first (close the folder), then arrest
+      if (c.smuggler) return { ui: document.getElementById(car.found.some((f) => f.contraband) ? 'btn-arrest' : 'btn-close') };
+      if (c.violations.length) {
+        if (found.some((f) => f.ok === false)) return { ui: document.getElementById('btn-deny') };
+        if (this.folder.sel?.k === 'expiry') return { ui: area.querySelector('#calendar-date .lf'), uiLabel: key('2') };
+        return { ui: area.querySelector('.doc .field[data-k="expiry"]'), uiLabel: key('1') };
+      }
+      if (found.some((f) => f.ok === true)) return { ui: document.getElementById('btn-approve') };
+      if (this.folder.sel?.k === 'photo') return { ui: document.getElementById('driver-card'), uiLabel: key('2') };
+      return { ui: area.querySelector('.doc .photo.field'), uiLabel: key('1') };
+    }
+    switch (T.step) {
+      case 'call': return { world: wp(G.world.callButton.button), label: key('E', 'CALL') };
+      case 'wait': {
+        const f = this.traffic.front();
+        if (!f) return null;
+        return { world: wp(f.vehicle.root).add(new THREE.Vector3(0, 2.3, 0)), label: '<span class="gi">⏳</span>', trail: false, ring: false };
+      }
+      case 'ask': return car ? { world: car.windowWorld().add(new THREE.Vector3(0, 0.25, 0)), label: key('E', 'TALK'), ring: false } : null;
+      case 'trunk': {
+        const s = v?.spots.find((x) => x.kind === 'lid' && x.lid === v.cargoLid);
+        return s ? { world: v.root.localToWorld(s.hit.position.clone()), label: key('E', 'OPEN'), ring: false } : null;
+      }
+      case 'take': {
+        const it = this.items.find((x) => x.car === car);
+        return it ? { world: wp(it.obj), label: key('E', 'TAKE'), ring: false } : null;
+      }
+      case 'folder':
+      case 'compare': {
+        if (!car?.docsGiven) return null;
+        const btn = Input.touch ? document.getElementById('t-docs') : UI.el.folderBadge;
+        return { ui: btn, uiLabel: Input.touch ? '' : key('F') };
+      }
+      default: return null;
+    }
   }
 
   // ------------------------------------------------------------------ evidence & notice board

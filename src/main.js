@@ -225,6 +225,8 @@ async function boot() {
       for (const c of traffic.cars) c.vehicle.setNight?.(evening);
     } else {
       tools.update(dt, false, false);
+      game.guide.set(null);
+      game.guide.update(dt);
     }
     const fl = G.world.floodlights;
     if (fl.visible) for (const s of fl.userData.spots) s.intensity = 6 + evening * 60;

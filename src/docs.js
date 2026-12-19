@@ -90,6 +90,8 @@ export function generateCase(ctx) {
   let roll = rng() * tot, vtype = weights[0][0];
   for (const [t, w] of weights) { if ((roll -= w) < 0) { vtype = t; break; } }
   if (day <= 1 && (vtype === 'mamut' || vtype === 'kasten') && rng() < 0.6 && (!ctx.ready || ctx.ready('volna'))) vtype = 'volna';
+  const training = ctx.forceClean || ctx.forceViolation || ctx.forceSmuggler;
+  if (training) for (const t of ['volna', 'kometa']) if (!ctx.ready || ctx.ready(t)) { vtype = t; break; }
   const truck = VTYPES[vtype].kind === 'truck';
   const paint = pick(rng, PAINTS);
   const plate = plateFor(rng, C.code);
@@ -146,7 +148,9 @@ export function generateCase(ctx) {
   // --- forgeries
   let pViol = Math.min(0.5, 0.3 + day * 0.03);
   if (ctx.forceClean) pViol = 0;
-  if (ctx.forceViolation) pViol = 1;
+  if (ctx.forceSmuggler) pViol = 0;
+  // training: an expired document, found by comparing EXPIRES with TODAY
+  if (ctx.forceViolation) { pViol = 0; applyViolation(c, foreign ? 'expired_passport' : 'expired_id', rng); }
   if (!c.wanted && rng() < pViol) {
     const options = Object.entries(VIOLATIONS).filter(([k, v]) => {
       if (k === 'wanted' || !v.rule || !rules.includes(v.rule)) return false;
@@ -168,7 +172,7 @@ export function generateCase(ctx) {
   if (c.wanted) pSmug = 0.6;
   if (rng() < pSmug) {
     c.smuggler = true;
-    const n = 1 + (rng() < 0.35 ? 1 : 0) + (day > 3 && rng() < 0.2 ? 1 : 0);
+    const n = ctx.forceSmuggler ? 1 : 1 + (rng() < 0.35 ? 1 : 0) + (day > 3 && rng() < 0.2 ? 1 : 0);
     c.contrabandCount = n;
     if (truck && c.cargo && rng() < 0.6) {
       // undeclared extra crate
@@ -176,9 +180,9 @@ export function generateCase(ctx) {
       c.extraCrate = true;
       if (rules.includes('manifest') && c.docs.find((d) => d.kind === 'cargo') && !c.violations.includes('crates')) c.violations.push('crates');
     }
-    if (rng() < 0.3) c.bribe = 40 + Math.floor(rng() * 5) * 20;
+    if (rng() < 0.3 && !ctx.forceSmuggler) c.bribe = 40 + Math.floor(rng() * 5) * 20;
   }
-  if (c.violations.length && !c.smuggler && rng() < 0.12) c.bribe = 30 + Math.floor(rng() * 4) * 15;
+  if (c.violations.length && !c.smuggler && !training && rng() < 0.12) c.bribe = 30 + Math.floor(rng() * 4) * 15;
   c.serious = c.violations.some((v) => VIOLATIONS[v]?.serious);
   return c;
 }
