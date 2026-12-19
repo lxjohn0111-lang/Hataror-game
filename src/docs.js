@@ -1,6 +1,6 @@
 // Traveller cases: identity, vehicle, documents, forgeries and how they render in the folder.
 import { COUNTRIES, FOREIGN, HOME, FIRST_M, FIRST_F, LAST, forgeName, PURPOSES, CARGO } from './data.js';
-import { randomLook } from './character.js';
+import { randomLook, otherModel } from './character.js';
 import { PAINTS, VTYPES } from './vehicles.js';
 
 // ------------------------------------------------------------------ dates
@@ -78,6 +78,8 @@ export function generateCase(ctx) {
   const country = foreign ? pick(rng, FOREIGN) : HOME;
   const C = COUNTRIES[country];
   let look = randomLook(Math.floor(rng() * 1e9));
+  // nobody else wears the wanted person's face
+  if (ctx.wanted && look.model === ctx.wanted.look.model) look.model = otherModel(look);
   let first = pick(rng, look.female ? FIRST_F : FIRST_M);
   let last = pick(rng, LAST);
   const dob = Date.UTC(1922 + Math.floor(rng() * 46), Math.floor(rng() * 12), 1 + Math.floor(rng() * 28));
@@ -196,7 +198,10 @@ function applyViolation(c, v, rng) {
     case 'expired_id': case 'expired_passport':
       main.expiry = c.today - (1 + Math.floor(rng() * 500)) * 86400000; break;
     case 'photo':
-      main.photo = randomLook(Math.floor(rng() * 1e9), { female: c.person.look.female, old: c.person.look.old }); main.photoFake = true; break;
+    { // someone else's face: never the driver's own model
+      const seed = Math.floor(rng() * 1e9);
+      main.photo = randomLook(seed, { female: c.person.look.female, old: c.person.look.old, model: otherModel(c.person.look, seed) }); main.photoFake = true; break;
+    }
     case 'plate': veh.plate = alterPlate(veh.plate, rng); break;
     case 'model': {
       const others = Object.keys(VTYPES).filter((k) => VTYPES[k].kind === VTYPES[c.vehicle.type].kind && k !== c.vehicle.type && k !== 'police' && k !== 'comet');

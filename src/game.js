@@ -778,6 +778,7 @@ export class Game {
     const v = car.vehicle;
     const wp = v.root.localToWorld(new THREE.Vector3(v.S.W + 0.7, 0, v.driverSeat.z));
     v.root.remove(ch.group);
+    ch.group.scale.setScalar(1);
     car.seated = false;
     ch.group.position.set(wp.x, 0, wp.z);
     ch.group.rotation.y = car.heading + Math.PI / 2;

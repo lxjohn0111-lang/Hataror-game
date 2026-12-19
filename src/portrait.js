@@ -1,7 +1,8 @@
 // Renders character head-and-shoulders portraits to image URLs (passport photos, wanted posters, live view).
 import * as THREE from 'three';
 import { G } from './core.js';
-import { Character, randomLook } from './character.js';
+import { clamp } from './util.js';
+import { Character, randomLook, otherModel } from './character.js';
 
 let scene, cam, rt, canvas, ctx, buf;
 const W = 200, H = 240;
@@ -42,7 +43,9 @@ export function portrait(ch, mode = 'passport') {
   ch.mood = mode === 'wanted' ? -0.6 : mode === 'live' ? ch.mood : 0;
   ch.blinkT = 3;
   const hy = ch.headCenter[1];
-  cam.position.set(mode === 'live' ? 0.12 : 0, hy + 0.02, 0.95);
+  // big sculpted heads (and hats) need the camera further back
+  const dist = 0.95 * clamp(ch.headRadius / 0.13, 1, 2);
+  cam.position.set(mode === 'live' ? 0.12 : 0, hy + 0.02, dist);
   cam.lookAt(0, hy - 0.05, 0);
   ch.lookTarget = cam.position.clone();
   ch._look = null;
@@ -79,5 +82,5 @@ export function portraitOfLook(look, mode = 'passport') {
 
 export function similarLook(look, seed) {
   // a different person who could pass at a glance: same sex & age, different face
-  return randomLook(seed, { female: look.female, old: look.old, hat: look.hat });
+  return randomLook(seed, { female: look.female, old: look.old, hat: look.hat, model: otherModel(look, seed) });
 }

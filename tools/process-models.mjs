@@ -2,7 +2,7 @@
 //   node tools/process-models.mjs cars [name...]
 //   node tools/process-models.mjs chars [name...]
 // Cars are split into named parts (body, wheels, steering wheel, boot lid, glass) and get a
-// paint mask so the game can repaint them; characters are turned to face +Z and scaled.
+// paint mask so the game can repaint them; characters are turned to face +Z, scaled, and skinned to the game's skeleton.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -274,6 +274,12 @@ function writeParts(doc, m, parts, mats, extras) {
         .setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(U).setBuffer(buf))
         .setIndices(doc.createAccessor().setType('SCALAR').setArray(n > 65535 ? Uint32Array.from(idx) : Uint16Array.from(idx)).setBuffer(buf))
         .setMaterial(mats[matName]);
+      if (m.skin) {
+        const J = new Uint8Array(n * 4), W = new Float32Array(n * 4);
+        for (const [i, j] of remap) { J.set(m.skin.joints.subarray(i * 4, i * 4 + 4), j * 4); W.set(m.skin.weights.subarray(i * 4, i * 4 + 4), j * 4); }
+        prim.setAttribute('JOINTS_0', doc.createAccessor().setType('VEC4').setArray(J).setBuffer(buf))
+          .setAttribute('WEIGHTS_0', doc.createAccessor().setType('VEC4').setArray(W).setBuffer(buf));
+      }
       mesh.addPrimitive(prim);
     }
     if (!mesh.listPrimitives().length) { mesh.dispose(); continue; }
@@ -492,6 +498,287 @@ async function processCar(name) {
 
 // ---------------------------------------------------------------- characters
 
+
+// The game's skeleton (src/character.js): bone order is the skin index.
+const BONES = ['root', 'hips', 'spine', 'chest', 'neck', 'head',
+  'upperArmL', 'foreArmL', 'handL', 'upperArmR', 'foreArmR', 'handR',
+  'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'];
+const BI = Object.fromEntries(BONES.map((b, i) => [b, i]));
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+function segDist(p, a, b) {
+  const ab = sub(b, a), ap = sub(p, a);
+  const t = Math.min(1, Math.max(0, dot(ap, ab) / Math.max(1e-9, dot(ab, ab))));
+  const d = sub(ap, [ab[0] * t, ab[1] * t, ab[2] * t]);
+  return Math.sqrt(dot(d, d));
+}
+
+// Joints: the config's front-view guesses, refined to the centre of the limb's cross-section.
+function findJoints(m, cfg) {
+  const P = m.pos, n = P.length / 3;
+  const each = (f) => { for (let i = 0; i < n; i++) f(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); };
+  const midZ = (y, hw = 0.1) => {
+    let lo = 1e9, hi = -1e9;
+    each((x, yy, z) => { if (Math.abs(yy - y) < 0.015 && Math.abs(x) < hw) { lo = Math.min(lo, z); hi = Math.max(hi, z); } });
+    return lo < hi ? (lo + hi) / 2 : 0;
+  };
+  // centre of the arm's cross-section at J, perpendicular to the arm's direction d (xy)
+  const limb = (J, d, s) => {
+    let c = [...J];
+    for (let it = 0; it < 3; it++) {
+      let sx = 0, sy = 0, lz = 1e9, hz = -1e9, k = 0;
+      each((x, y, z) => {
+        if (x * s < 0.03) return;
+        const u = (x - c[0]) * d[0] + (y - c[1]) * d[1], v = -(x - c[0]) * d[1] + (y - c[1]) * d[0];
+        if (Math.abs(u) < 0.012 && Math.abs(v) < 0.09) { sx += x; sy += y; lz = Math.min(lz, z); hz = Math.max(hz, z); k++; }
+      });
+      if (k < 6) break;
+      c = [sx / k, sy / k, (lz + hz) / 2];
+    }
+    // a slab that strayed onto the body: keep the guess, take only the depth
+    if (Math.hypot(c[0] - J[0], c[1] - J[1]) > 0.06) c = [J[0], J[1], c[2]];
+    return c;
+  };
+  // centre of the leg's horizontal cross-section at height y
+  const leg = (x0, y, s) => {
+    let c = [x0, y, 0];
+    for (let it = 0; it < 2; it++) {
+      let lx = 1e9, hx = -1e9, lz = 1e9, hz = -1e9;
+      each((x, yy, z) => {
+        if (Math.abs(yy - y) < 0.012 && x * s > 0.005 && Math.abs(x - c[0]) < 0.17) { lx = Math.min(lx, x); hx = Math.max(hx, x); lz = Math.min(lz, z); hz = Math.max(hz, z); }
+      });
+      if (lx > hx) break;
+      c = [(lx + hx) / 2, y, (lz + hz) / 2];
+    }
+    return c;
+  };
+  let top = 0;
+  each((x, y) => { top = Math.max(top, y); });
+  const J = { root: [0, 0, 0] }, tip = {}, toe = {};
+  for (const [s, side] of [[1, 'L'], [-1, 'R']]) {
+    const sh0 = [s * cfg.sh[0], cfg.sh[1]], el0 = [s * cfg.el[0], cfg.el[1]], wr0 = [s * cfg.wr[0], cfg.wr[1]];
+    const nd = (a, b) => { const d = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(...d); return [d[0] / l, d[1] / l]; };
+    let lz = 1e9, hz = -1e9;
+    each((x, y, z) => { if (Math.hypot(x - sh0[0], y - sh0[1]) < 0.06) { lz = Math.min(lz, z); hz = Math.max(hz, z); } });
+    J['upperArm' + side] = [sh0[0], sh0[1], (lz + hz) / 2];
+    J['foreArm' + side] = limb([...el0, 0], nd(sh0, wr0), s);
+    J['hand' + side] = limb([...wr0, 0], nd(el0, wr0), s);
+    // hand tip: furthest point along the forearm near the wrist
+    const w = J['hand' + side], fd = sub(w, J['foreArm' + side]), fl = Math.sqrt(dot(fd, fd));
+    let best = -1e9;
+    each((x, y, z) => {
+      const p = [x, y, z], q = sub(p, w);
+      if (x * s > Math.abs(w[0]) - 0.06 && dot(q, q) < 0.09) { const a = dot(q, fd) / fl; if (a > best) { best = a; tip[side] = p; } }
+    });
+    const hip = leg(s * cfg.hip[0], cfg.hip[1], s);
+    J['thigh' + side] = hip;
+    J['shin' + side] = leg(hip[0], cfg.knee, s);
+    J['foot' + side] = leg(J['shin' + side][0], cfg.ankle, s);
+    let tz = -1e9;
+    each((x, y, z) => { if (y < cfg.ankle && x * s > 0 && Math.abs(x - J['foot' + side][0]) < 0.12) tz = Math.max(tz, z); });
+    toe[side] = [J['foot' + side][0], 0.05, tz - 0.04];
+  }
+  const hipY = (J.thighL[1] + J.thighR[1]) / 2 + 0.04, neckY = cfg.neck;
+  const hc = (neckY + top) / 2;
+  J.hips = [0, hipY, midZ(hipY, 0.15)];
+  J.spine = [0, hipY + (neckY - hipY) * 0.24, 0];
+  J.chest = [0, hipY + (neckY - hipY) * 0.65, 0];
+  J.spine[2] = midZ(J.spine[1], 0.15);
+  J.chest[2] = midZ(J.chest[1], 0.15);
+  J.neck = [0, neckY, midZ(neckY, 0.07)];
+  J.head = [0, neckY + (hc - neckY) * 0.5, midZ(neckY + (hc - neckY) * 0.5, 0.07)];
+  const head = { c: [0, hc, midZ(hc, 0.07)], r: (top - neckY) / 2 };
+  return { J, tip, toe, top, head };
+}
+
+// Skin weights: each vertex follows the bones it is closest to, distance measured in units of
+// each bone's own thickness (measured on the mesh), so a fat torso is not claimed by a thin arm
+// lying against it. Torso bones are elliptical: wide across, shallow front to back.
+function skinWeights(m, R, cfg) {
+  const { J, tip, toe, top } = R;
+  const P = m.pos, n = P.length / 3;
+  const each = (f) => { for (let i = 0; i < n; i++) f(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); };
+  const seg = {
+    hips: [[J.hips, J.spine], [J.thighL, J.thighR]],
+    spine: [[J.spine, J.chest]],
+    chest: [[J.chest, J.neck]],
+    clav: [[lerp3(J.chest, J.neck, 0.6), J.upperArmL], [lerp3(J.chest, J.neck, 0.6), J.upperArmR]],
+    neck: [[J.neck, J.head]],
+    head: [[J.head, [0, top - 0.06, R.head.c[2]]]],
+  };
+  for (const s of ['L', 'R']) {
+    seg['upperArm' + s] = [[J['upperArm' + s], J['foreArm' + s]]];
+    seg['foreArm' + s] = [[J['foreArm' + s], J['hand' + s]]];
+    seg['hand' + s] = [[J['hand' + s], tip[s]]];
+    seg['thigh' + s] = [[J['thigh' + s], J['shin' + s]]];
+    seg['shin' + s] = [[J['shin' + s], J['foot' + s]]];
+    seg['foot' + s] = [[J['foot' + s], toe[s]]];
+  }
+  // limb thickness: spread of the cross-section through the bone's middle
+  const limbR = (a, b, capR) => {
+    const c = lerp3(a, b, 0.5), d = sub(b, a), l = Math.sqrt(dot(d, d)), u = d.map((x) => x / l), ds = [];
+    each((x, y, z) => {
+      const q = sub([x, y, z], c), t = dot(q, u);
+      if (Math.abs(t) > 0.012) return;
+      const r = Math.sqrt(Math.max(0, dot(q, q) - t * t));
+      if (r < 0.2) ds.push(r);
+    });
+    ds.sort((x, y) => x - y);
+    return Math.min(capR, Math.max(0.025, ds.length > 8 ? ds[Math.floor(ds.length * 0.8)] : capR));
+  };
+  // torso half-width and half-depth at a height, arms left out
+  const xlim = Math.min(Math.abs(J.upperArmL[0]), Math.abs(J.upperArmR[0])) * 0.95;
+  const torsoR = (y) => {
+    const xs = [];
+    let lz = 1e9, hz = -1e9;
+    each((x, yy, z) => { if (Math.abs(yy - y) < 0.02 && Math.abs(x) < xlim) { xs.push(Math.abs(x)); lz = Math.min(lz, z); hz = Math.max(hz, z); } });
+    xs.sort((a, b) => a - b);
+    return [Math.max(0.08, xs[Math.floor(xs.length * 0.95)] || 0.15), Math.max(0.06, (hz - lz) / 2)];
+  };
+  const rad = {
+    hips: torsoR((J.hips[1] + J.spine[1]) / 2), spine: torsoR((J.spine[1] + J.chest[1]) / 2), chest: torsoR((J.chest[1] + J.neck[1]) / 2),
+    neck: limbR(J.neck, J.head, 0.09), head: R.head.r * 0.85,
+  };
+  for (const s of ['L', 'R']) {
+    rad['upperArm' + s] = limbR(J['upperArm' + s], J['foreArm' + s], 0.12);
+    rad['foreArm' + s] = limbR(J['foreArm' + s], J['hand' + s], 0.09);
+    rad['hand' + s] = limbR(J['hand' + s], tip[s], 0.08);
+    rad['thigh' + s] = limbR(J['thigh' + s], J['shin' + s], 0.11);
+    rad['shin' + s] = limbR(J['shin' + s], J['foot' + s], 0.08);
+    rad['foot' + s] = 0.07;
+  }
+  rad.clav = Math.max(rad.upperArmL, rad.upperArmR) * 1.1;
+  const bone = (b) => (b === 'clav' ? 'chest' : b);
+  const names = Object.keys(seg), nb = names.length;
+  // ratio of distance to thickness, per bone
+  const ratio = (p, b) => {
+    let best = 1e9;
+    for (const [a, c] of seg[b]) {
+      const ab = sub(c, a), ap = sub(p, a);
+      const t = Math.min(1, Math.max(0, dot(ap, ab) / Math.max(1e-9, dot(ab, ab))));
+      const d = sub(ap, ab.map((x) => x * t));
+      const r = rad[b];
+      const v = Array.isArray(r) ? Math.hypot(d[0] / r[0], d[1] / r[0], d[2] / r[1]) : Math.sqrt(dot(d, d)) / r;
+      best = Math.min(best, v);
+    }
+    return best;
+  };
+  const joints = new Uint8Array(n * 4), weights = new Float32Array(n * 4);
+  const legs = new Set(['thighL', 'thighR', 'shinL', 'shinR']);
+  const CHAIN = {};
+  for (const sd of ['L', 'R']) Object.assign(CHAIN, { ['upperArm' + sd]: 'shoulder', ['foreArm' + sd]: 'arm', ['hand' + sd]: 'arm', ['thigh' + sd]: 'leg', ['shin' + sd]: 'leg', ['foot' + sd]: 'leg' });
+  for (let i = 0; i < n; i++) {
+    const p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
+    // merge the two chest entries, keep the best three bones
+    const byBone = new Map();
+    for (const b of names) { const v = ratio(p, b), k = bone(b); if (!byBone.has(k) || v < byBone.get(k)) byBone.set(k, v); }
+    let r = [...byBone].map(([b, v]) => [v, b]).sort((a, b) => a[0] - b[0]);
+    // hands and forearms move far: they share weight only along their own arm (and lower
+    // legs along their own leg); the body takes no weight from them
+    const lead = r[0][1], side = lead.slice(-1), chain = CHAIN[lead];
+    if (chain === 'arm') r = r.filter(([, b]) => b.endsWith(side) && CHAIN[b] === 'arm');
+    else if (chain === 'leg') r = r.filter(([, b]) => (b.endsWith(side) && CHAIN[b] === 'leg') || b === 'hips' || (/thigh/.test(lead) && b === 'spine'));
+    else if (chain === 'shoulder') r = r.filter(([, b]) => (b.endsWith(side) && CHAIN[b] !== 'leg') || b === 'chest' || b === 'spine' || b === 'neck');
+    else r = r.filter(([, b]) => !CHAIN[b] || CHAIN[b] === 'shoulder' || /thigh/.test(b));
+    r = r.slice(0, 3);
+    let w = r.map(([x]) => Math.exp(-7 * (x - r[0][0])));
+    // coat and skirt hems hang from the hips rather than following the legs
+    if (legs.has(r[0][1])) {
+      const t = Math.min(1, Math.max(0, (r[0][0] - 1.5) / 0.7)), f = t * t * (3 - 2 * t);
+      if (f > 0) {
+        const sum = w.reduce((a, b) => a + b, 0);
+        w = w.map((x) => x / sum * (1 - f));
+        const h = r.findIndex(([, b]) => b === 'hips');
+        if (h >= 0) w[h] += f; else { r[2] = [0, 'hips']; w[2] = f; }
+      }
+    }
+    let sum = w.reduce((a, b) => a + b, 0);
+    w = w.map((x) => (x / sum < 0.03 ? 0 : x / sum));
+    sum = w.reduce((a, b) => a + b, 0);
+    r.forEach(([, b], k) => { joints[i * 4 + k] = BI[b]; weights[i * 4 + k] = w[k] / sum; });
+  }
+  const out = {};
+  for (const [k, v] of Object.entries(rad)) out[k] = Array.isArray(v) ? v.map((x) => +x.toFixed(3)) : +v.toFixed(3);
+  return { joints, weights, rad: out };
+}
+
+// Rest pose: the game animates from arms hanging in a slight A. Find the smallest angle that
+// keeps each arm clear of the body, and the z rotations that take the model's arms there.
+function restPose(m, R, sk) {
+  const { J, tip } = R, P = m.pos, n = P.length / 3;
+  const armBones = new Set(['upperArmL', 'foreArmL', 'handL', 'upperArmR', 'foreArmR', 'handR'].map((b) => BI[b]));
+  const rest = {}, sides = {};
+  for (const [s, side] of [[1, 'L'], [-1, 'R']]) {
+    // the body's half-width on this side, per 2 cm band
+    const width = new Float32Array(120);
+    for (let i = 0; i < n; i++) {
+      let arm = 0;
+      for (let k = 0; k < 4; k++) if (armBones.has(sk.joints[i * 4 + k])) arm += sk.weights[i * 4 + k];
+      if (arm > 0.3) continue;
+      const b = Math.floor(P[i * 3 + 1] / 0.02);
+      if (b >= 0 && b < 120) width[b] = Math.max(width[b], P[i * 3] * s);
+    }
+    const S = J['upperArm' + side], E = J['foreArm' + side], W = J['hand' + side], T = tip[side];
+    const ang = (a, b) => Math.atan2((b[0] - a[0]) * s, -(b[1] - a[1]));
+    const lu = Math.hypot(E[0] - S[0], E[1] - S[1]), lf = Math.hypot(W[0] - E[0], W[1] - E[1]), lh = Math.hypot(T[0] - W[0], T[1] - W[1]);
+    const aU = ang(S, E), aF = ang(E, W), aH = ang(W, T);
+    const ru = sk.rad['upperArm' + side], rf = sk.rad['foreArm' + side], rh = sk.rad['hand' + side];
+    let tU = 0.21;
+    for (; tU < aU; tU += 0.0175) {
+      const tF = tU - 0.09, tH = tF + (aH - aF);
+      const e = [S[0] * s + lu * Math.sin(tU), S[1] - lu * Math.cos(tU)];
+      const w = [e[0] + lf * Math.sin(tF), e[1] - lf * Math.cos(tF)];
+      const h = [w[0] + lh * Math.sin(tH), w[1] - lh * Math.cos(tH)];
+      const pts = [[lerp3([S[0] * s, S[1], 0], [...e, 0], 0.6), ru], [[...e, 0], ru], [lerp3([...e, 0], [...w, 0], 0.5), rf], [[...w, 0], rf], [lerp3([...w, 0], [...h, 0], 0.5), rh], [[...h, 0], rh * 0.6]];
+      const clear = pts.every(([p, r]) => {
+        const b = Math.floor(p[1] / 0.02);
+        let wd = 0;
+        for (let k = b - 2; k <= b + 2; k++) if (k >= 0 && k < 120) wd = Math.max(wd, width[k]);
+        return p[0] - r * 0.5 > wd;
+      });
+      if (clear) break;
+    }
+    sides[side] = { s, tU, aU, aF };
+  }
+  // both arms hang at the same angle: the wider of the two
+  const tU = Math.max(sides.L.tU, sides.R.tU);
+  for (const [side, { s, aU, aF }] of Object.entries(sides)) {
+    const t = Math.min(tU, aU), tF = Math.min(t - 0.09, aF + t - aU + 0.6);
+    rest['upperArm' + side] = +(s * (t - aU)).toFixed(4);
+    rest['foreArm' + side] = +(s * (tF - (aF + t - aU))).toFixed(4);
+  }
+  return rest;
+}
+
+// Triangles that join limbs the sculpt left touching (a hand against a hip, a knee against a
+// knee) would stretch into spikes once the limb moves: they are dropped. Upper arms keep theirs:
+// they pivot close to the body, where a little stretch reads better than a hole.
+function bridges(m, sk) {
+  const group = (i) => {
+    let bk = 0;
+    for (let k = 1; k < 4; k++) if (sk.weights[i * 4 + k] > sk.weights[i * 4 + bk]) bk = k;
+    const b = BONES[sk.joints[i * 4 + bk]];
+    if (/^(hand|foreArm)/.test(b)) return 'arm' + b.slice(-1);
+    if (/^upperArm/.test(b)) return 'uarm' + b.slice(-1);
+    if (/^(thigh|shin|foot)/.test(b)) return 'leg' + b.slice(-1);
+    return b === 'hips' || b === 'spine' ? 'lower' : 'upper';
+  };
+  const ok = (a, b) => {
+    if (a === b) return true;
+    const [x, y] = [a, b].sort();
+    if (x.startsWith('arm')) return y === 'uarm' + x.slice(-1);
+    if (x.startsWith('leg') && y.startsWith('leg')) return false;
+    if (x.startsWith('leg')) return y === 'lower';
+    return !(x.startsWith('uarm') && y.startsWith('uarm'));
+  };
+  const cut = new Set();
+  for (let t = 0; t < m.index.length / 3; t++) {
+    const g = [0, 1, 2].map((k) => group(m.index[t * 3 + k]));
+    if (!ok(g[0], g[1]) || !ok(g[1], g[2]) || !ok(g[0], g[2])) cut.add(t);
+  }
+  return cut;
+}
+
 async function processChar(name) {
   const cfg = CHARS[name];
   const m = await readRaw(name);
@@ -499,6 +786,11 @@ async function processChar(name) {
   const s = cfg.height / (h0.hi[1] - h0.lo[1]);
   const { lo, hi } = place(m, 0, s);
   const T = m.index.length / 3;
+  const R = findJoints(m, cfg);
+  const sk = skinWeights(m, R, cfg);
+  m.skin = sk;
+  const rest = restPose(m, R, sk);
+  const cut = bridges(m, sk);
   const { w, h, data } = m.img;
   const doc = new Document();
   doc.createExtension(EXTTextureWebP).setRequired(true);
@@ -506,10 +798,13 @@ async function processChar(name) {
   for (let i = 0; i < w * h; i++) { rgb[i * 3] = data[i * 4]; rgb[i * 3 + 1] = data[i * 4 + 1]; rgb[i * 3 + 2] = data[i * 4 + 2]; }
   const tex = doc.createTexture('albedo').setImage(await webp(rgb, w, h, 3, 86, 1024)).setMimeType('image/webp');
   const mat = doc.createMaterial('skin').setBaseColorTexture(tex).setMetallicFactor(0).setRoughnessFactor(0.75);
-  const all = Array.from({ length: T }, (_, t) => t);
-  writeParts(doc, m, [{ name: 'body', byMat: { skin: all } }], { skin: mat }, { char: name, bbox: [r3(lo), r3(hi)] });
+  const all = Array.from({ length: T }, (_, t) => t).filter((t) => !cut.has(t));
+  const joints = Object.fromEntries(BONES.map((b) => [b, r3(R.J[b])]));
+  const head = { c: r3(R.head.c), r: +R.head.r.toFixed(3) };
+  writeParts(doc, m, [{ name: 'body', byMat: { skin: all } }], { skin: mat }, { char: name, bbox: [r3(lo), r3(hi)], joints, head, rest });
   const bytes = await save(doc, path.join(OUT, `${name}.glb`));
-  console.log(JSON.stringify({ name, tris: T, bbox: [r3(lo), r3(hi)], bytes }));
+  console.log(JSON.stringify({ name, bytes, cut: cut.size, rest, head, rads: sk.rad }));
+  console.log('  joints', JSON.stringify(Object.fromEntries(['upperArmL', 'foreArmL', 'handL', 'upperArmR', 'foreArmR', 'handR', 'thighL', 'shinL', 'footL', 'hips', 'neck'].map((b) => [b, r3(R.J[b])]))));
 }
 
 // ---------------------------------------------------------------- main

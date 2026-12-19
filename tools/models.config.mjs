@@ -49,14 +49,17 @@ export const CARS = {
 };
 
 // height: standing height in metres
+// Characters: joints read off front renders (x on the figure's left, +X; y up), refined
+// against the mesh by the script. sh/el/wr: shoulder, elbow, wrist [x, y]; hip: [x, y];
+// knee, ankle, neck: heights.
 export const CHARS = {
-  farmer: { tripo: '01a28dea-c8fb-77b3-b7d4-5c39f6338c21', rot: Q, height: 1.72 },
-  mullet: { tripo: '01a28df2-3c51-7bd0-9217-7634f64f1673', rot: Q, height: 1.76 },
-  trucker: { tripo: '01a28df2-52ae-7d55-95e5-ddebdbc9fa5e', rot: Q, height: 1.86 },
-  grandpa: { tripo: '01a28df2-a441-7477-9837-aaca3fd873ae', rot: Q, height: 1.64 },
-  gentleman: { tripo: '01a28df2-7b85-7a7a-8884-5e708a37417e', rot: Q, height: 1.8 },
-  permgirl: { tripo: '01a28df2-b301-7866-9414-caa0d14d72b3', rot: Q, height: 1.68 },
-  beretlady: { tripo: '01a28df4-ee75-74ef-8961-67230b591908', rot: Q, height: 1.7 },
-  babushka: { tripo: '01a28df5-2ab6-7b72-88e3-06829123364b', rot: Q, height: 1.56 },
-  guard: { tripo: '01a28df5-2183-7f2d-9e73-dabcd5dd7ccd', rot: Q, height: 1.78 },
+  farmer: { tripo: '01a28dea-c8fb-77b3-b7d4-5c39f6338c21', rot: Q, height: 1.72, sh: [0.35, 1.32], el: [0.72, 1.06], wr: [0.8, 0.9], hip: [0.15, 0.55], knee: 0.3, ankle: 0.1, neck: 1.36 },
+  mullet: { tripo: '01a28df2-3c51-7bd0-9217-7634f64f1673', rot: Q, height: 1.76, sh: [0.21, 1.23], el: [0.48, 1.18], wr: [0.63, 1.22], hip: [0.1, 0.82], knee: 0.46, ankle: 0.12, neck: 1.33 },
+  trucker: { tripo: '01a28df2-52ae-7d55-95e5-ddebdbc9fa5e', rot: Q, height: 1.86, sh: [0.24, 1.4], el: [0.5, 1.02], wr: [0.57, 0.84], hip: [0.13, 0.8], knee: 0.45, ankle: 0.15, neck: 1.47 },
+  grandpa: { tripo: '01a28df2-a441-7477-9837-aaca3fd873ae', rot: Q, height: 1.64, sh: [0.23, 1.04], el: [0.4, 0.97], wr: [0.55, 0.95], hip: [0.1, 0.45], knee: 0.25, ankle: 0.08, neck: 1.1 },
+  gentleman: { tripo: '01a28df2-7b85-7a7a-8884-5e708a37417e', rot: Q, height: 1.8, sh: [0.2, 1.23], el: [0.4, 1.05], wr: [0.5, 0.9], hip: [0.08, 0.72], knee: 0.42, ankle: 0.1, neck: 1.31 },
+  permgirl: { tripo: '01a28df2-b301-7866-9414-caa0d14d72b3', rot: Q, height: 1.68, sh: [0.21, 1.25], el: [0.42, 1.08], wr: [0.5, 0.94], hip: [0.1, 0.8], knee: 0.47, ankle: 0.2, neck: 1.3 },
+  beretlady: { tripo: '01a28df4-ee75-74ef-8961-67230b591908', rot: Q, height: 1.7, sh: [0.17, 1.24], el: [0.33, 0.98], wr: [0.42, 0.8], hip: [0.08, 0.72], knee: 0.4, ankle: 0.1, neck: 1.29 },
+  babushka: { tripo: '01a28df5-2ab6-7b72-88e3-06829123364b', rot: Q, height: 1.56, sh: [0.28, 1.05], el: [0.52, 0.95], wr: [0.64, 0.88], hip: [0.09, 0.55], knee: 0.3, ankle: 0.1, neck: 1.12 },
+  guard: { tripo: '01a28df5-2183-7f2d-9e73-dabcd5dd7ccd', rot: Q, height: 1.78, sh: [0.3, 1.2], el: [0.72, 1.06], wr: [0.85, 0.93], hip: [0.17, 0.6], knee: 0.33, ankle: 0.12, neck: 1.3 },
 };

@@ -1,8 +1,10 @@
-// Funny little humans: one continuous SDF-sculpted, skinned body per character
-// (no separate limb parts), with eyes, brows, moustaches, hats and procedural animation.
+// Funny little humans: sculpted, textured models (public/models, skinned to the skeleton below
+// by tools/process-models.mjs) with procedural animation. If a model is missing the character
+// falls back to an SDF-sculpted body with eyes, brows, moustaches and hats.
 import * as THREE from 'three';
 import { meshShape, meshAsync, hex } from './sdf.js';
 import { mulberry32, clamp } from './util.js';
+import { getModel } from './models.js';
 
 const BONES = ['root', 'hips', 'spine', 'chest', 'neck', 'head',
   'upperArmL', 'foreArmL', 'handL', 'upperArmR', 'foreArmR', 'handR',
@@ -14,6 +16,21 @@ export const HAIR_COLORS = ['#1e1a17', '#3a2a1e', '#5b3c25', '#8a5a2b', '#b8823a
 const SHIRTS = ['#5e7d9a', '#7d8c4e', '#4f6a9a', '#a3a5a6', '#d1a54a', '#a8413a', '#3f8a86', '#b04a5a', '#3e6e5a', '#6f8fb8', '#efe3c8', '#8f6390', '#d98f8f', '#8fb07a'];
 const PANTS = ['#4c4744', '#3b4a66', '#66543e', '#77776c', '#4d5a3a', '#3a3a3c', '#8a7254', '#5a3f35'];
 const SHOES = ['#2a1e17', '#1b1b1b', '#4a3222', '#5a4a3a'];
+
+// The cast of sculpted models, by age and sex; the border guard has his own.
+const CAST = {
+  youngM: ['farmer', 'mullet', 'trucker'], oldM: ['grandpa', 'gentleman'],
+  youngF: ['permgirl', 'beretlady'], oldF: ['babushka'],
+};
+export const CHAR_MODELS = [...Object.values(CAST).flat(), 'guard'];
+const castOf = (look) => (look.hat === 'officer' ? ['guard'] : CAST[(look.old ? 'old' : 'young') + (look.female ? 'F' : 'M')]);
+
+// A model for someone who is not this look's person: same age and sex where the cast allows.
+export function otherModel(look, seed = look.seed + 1) {
+  let pool = castOf(look).filter((m) => m !== look.model);
+  if (!pool.length) pool = CAST[(look.old ? 'young' : 'old') + (look.female ? 'F' : 'M')].filter((m) => m !== look.model);
+  return pool[Math.floor(mulberry32(seed ^ 0x5bd1e995)() * pool.length)];
+}
 
 export function randomLook(seed, overrides = {}) {
   const r = mulberry32(seed);
@@ -47,7 +64,12 @@ export function randomLook(seed, overrides = {}) {
     old,
   };
   if (look.hairStyle === 'scarf') look.hat = 'scarf';
-  return Object.assign(look, overrides);
+  Object.assign(look, overrides);
+  if (!look.model) {
+    const pool = castOf(look);
+    look.model = pool[Math.floor(mulberry32(seed ^ 0x9e3779b9)() * pool.length)];
+  }
+  return look;
 }
 
 function buildPrims(L) {
@@ -124,10 +146,10 @@ function buildPrims(L) {
   return { prims, hc, hr };
 }
 
-function makeSkeleton(L) {
+function makeSkeleton(L, joints = null) {
   const s = L.height;
   const P = (x, y, z) => new THREE.Vector3(x, y * s, z);
-  const world = {
+  const world = joints ? Object.fromEntries(Object.entries(joints).map(([k, v]) => [k, new THREE.Vector3(...v)])) : {
     root: P(0, 0, 0), hips: P(0, 0.84, 0), spine: P(0, 0.95, 0), chest: P(0, 1.14, 0), neck: P(0, 1.3, 0), head: P(0, 1.42, 0.01),
     upperArmL: P(0.2, 1.27, 0), foreArmL: P(0.27, 1.02, -0.01), handL: P(0.305, 0.8, 0.02),
     upperArmR: P(-0.2, 1.27, 0), foreArmR: P(-0.27, 1.02, -0.01), handR: P(-0.305, 0.8, 0.02),
@@ -292,6 +314,9 @@ export class Character {
     this.group = new THREE.Group();
     this.group.name = 'character';
     const L = look;
+    this.initAnim();
+    const model = L.model && getModel(L.model);
+    if (model) { this.buildModel(model); return; }
     const { prims, hc, hr } = buildPrims(L);
     this.headCenter = hc;
     this.headRadius = hr;
@@ -409,7 +434,9 @@ export class Character {
       head.add(h);
       this.hat = h;
     }
-    // animation state
+  }
+
+  initAnim() {
     this.state = 'stand';
     this.t = Math.random() * 10;
     this.walkPhase = 0;
@@ -421,8 +448,31 @@ export class Character {
     this.mood = 0; // -1 angry .. 1 happy (brow tilt)
     this.reaction = null;
     this.reactionT = 0;
+    this.eyes = [];
+    this.rest = null;
     this._v = new THREE.Vector3();
     this._q = new THREE.Quaternion();
+  }
+
+  // sculpted model: shared geometry and material, a skeleton of its own
+  buildModel(model) {
+    const info = model.info, part = model.parts.body[0];
+    const { bones, list } = makeSkeleton(this.look, info.joints);
+    this.bones = bones;
+    this.headCenter = info.head.c;
+    this.headRadius = info.head.r;
+    this.rest = info.rest;
+    const mesh = new THREE.SkinnedMesh(part.geometry, part.material);
+    mesh.add(bones.root);
+    mesh.updateMatrixWorld(true);
+    mesh.bind(new THREE.Skeleton(list));
+    mesh.castShadow = true;
+    mesh.frustumCulled = false;
+    this.shared = true;
+    this.mesh = mesh;
+    this.hipsBaseY = bones.hips.position.y;
+    this.group.add(mesh);
+    this.ready = Promise.resolve();
   }
 
   setState(s) { this.state = s; }
@@ -516,6 +566,8 @@ export class Character {
       }
       if (this.reactionT <= 0) this.reaction = null;
     }
+    // the model's arms are sculpted raised: lower them to the pose the animation starts from
+    if (this.rest) for (const k in this.rest) B[k].rotation.z += this.rest[k];
     // head look-at (yaw/pitch, limited)
     if (camPos && this.lookTarget !== false) {
       const tgt = this.lookTarget || camPos;
@@ -555,6 +607,7 @@ export class Character {
 
   dispose() {
     this.disposed = true;
+    if (this.shared) { this.mesh.skeleton.dispose(); return; }
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
   }

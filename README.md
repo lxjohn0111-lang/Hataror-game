@@ -4,7 +4,7 @@ A cozy, funny first-person border-inspector game for the browser, built for Craz
 
 You are a cadet at Border Post 7 on the misty pine-forest pass into the fictional country of **Zolvania**, in 1987. Check papers, search vehicles for "contraband" (smuggled caviar, bootleg cassettes, a very loud parrot), approve, deny or arrest, and chase the runaways. Every Zolt (Ƶ) you earn goes towards your dream: restoring the legendary **Golden Comet** convertible in your carport.
 
-The setting, characters, documents, vehicles and art are all original. The vehicles are sculpted models in `public/models` (generated with Tripo, then split into body, wheels, steering wheel and lid, and given a paint mask by `node tools/process-models.mjs cars`; placements live in `tools/models.config.mjs`). Everything else, characters included, is procedural: sculpted from signed-distance shapes at load time. If a vehicle model fails to load, the game falls back to its SDF body.
+The setting, characters, documents, vehicles and art are all original. The vehicles and the cast of characters are sculpted models in `public/models`, generated with Tripo and prepared offline by `tools/process-models.mjs`: `node tools/process-models.mjs cars` splits each car into body, wheels, steering wheel and lid and gives it a paint mask; `node tools/process-models.mjs chars` skins each character to the game's 18-bone skeleton (joint guesses and placements live in `tools/models.config.mjs`). Everything else is procedural: sculpted from signed-distance shapes at load time. If a model fails to load, the game falls back to the SDF body.
 
 ## Play loop
 
@@ -48,7 +48,7 @@ npm run build     # outputs dist/ (≈1 MB, relative paths)
 npm run preview   # serve the build
 ```
 
-Debug views: `?test=chars` shows a character line-up. `?test=cars` shows every vehicle model. `?touch=1` forces the touch layout on a desktop browser (`?touch=0` turns it off), and `?prof` logs boot timings.
+Debug views: `?test=chars` shows the cast (`&state=walk|sit|cuffed`, `&hand=1` reaching out, `&portraits=passport`, `&wdbg=1` skin weights). `?test=cars` shows every vehicle model (`&drivers=1` seats a driver in each). `?touch=1` forces the touch layout on a desktop browser (`?touch=0` turns it off), and `?prof` logs boot timings.
 
 ### Loading
 
@@ -82,7 +82,7 @@ Everything is generated at load time, so loading is mostly CPU work. To keep it 
 | `src/docs.js` | case and document generation, forgery rules |
 | `src/folder.js` | the documents UI |
 | `src/vehicles.js` | vehicles: sculpted models with paint, lamps, plates, lids and search spots |
-| `src/models.js` | loads the GLB models (meshopt-compressed) |
+| `src/models.js` | loads the GLB car and character models (meshopt-compressed) |
 | `src/character.js` | characters |
 | `src/creatures.js` | animals |
 | `src/sdfcore.js` | the SDF mesher (pure, runs in workers) |

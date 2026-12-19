@@ -5,10 +5,10 @@ import { Engine } from './engine.js';
 import { buildWorld } from './environment.js';
 import { Input } from './input.js';
 import { Player } from './player.js';
-import { Character, randomLook } from './character.js';
+import { Character, randomLook, CHAR_MODELS } from './character.js';
 import { Vehicle, PAINTS, VTYPES, buildTypeAsync } from './vehicles.js';
 import { Tools } from './tools.js';
-import { Traffic } from './traffic.js';
+import { Traffic, TrafficCar } from './traffic.js';
 import { Game } from './game.js';
 import { Events } from './events.js';
 import { Menus } from './menus.js';
@@ -19,7 +19,7 @@ import { TOOLS } from './data.js';
 import { clamp } from './util.js';
 import { texturesReady, setTextureScale } from './textures.js';
 import { setMeshDetail } from './sdf.js';
-import { setModelTextureScale } from './models.js';
+import { setModelTextureScale, loadModel } from './models.js';
 import { Touch, fitUI } from './touch.js';
 
 const params = new URLSearchParams(location.search);
@@ -78,6 +78,8 @@ async function boot() {
   // vehicle models mesh in worker threads while the world is built on the main thread: the
   // service van, the comet and one car type are needed at once, the rest follow in the background
   const builds = {};
+  // the cast of character models (people are built synchronously, so they must all be here)
+  const people = Promise.all(CHAR_MODELS.map((n) => loadModel(n).catch((e) => console.warn(`model ${n}:`, e))));
   const need = ['police', 'comet', 'kometa'];
   for (const t of need) builds[t] = buildTypeAsync(t, 1);
   setLoad(0.15, 'Planting pine trees…');
@@ -92,14 +94,14 @@ async function boot() {
   player.update(1 / 60); // place the camera at the post before the first frame
 
   if (params.get('test')) {
-    await Promise.all(Object.keys(VTYPES).map((t) => builds[t] || buildTypeAsync(t, 1)));
+    await Promise.all([people, ...Object.keys(VTYPES).map((t) => builds[t] || buildTypeAsync(t, 1))]);
     return runTest(engine, player);
   }
 
   const tools = new Tools(engine);
   for (const t of ['volna', 'tundra', 'bubo', 'mamut', 'kasten', ...Object.keys(VTYPES)]) builds[t] ||= buildTypeAsync(t, -1);
   let done = 0;
-  const waits = [...need.map((t) => builds[t]), tools.ready, texturesReady()];
+  const waits = [...need.map((t) => builds[t]), people, tools.ready, texturesReady()];
   setLoad(0.5, 'Washing the service van…');
   await Promise.all(waits.map((p) => p.then(() => setLoad(0.5 + (++done / waits.length) * 0.38))));
   setLoad(0.9, 'Brewing coffee…');
@@ -262,15 +264,43 @@ async function boot() {
 // ---------------------------------------------------------------------- visual test scenes
 function runTest(engine, player) {
   if (params.get('test') === 'chars') {
-    for (let i = 0; i < 6; i++) {
-      const c = new Character(randomLook(1000 + i * 7));
-      c.group.position.set(-2 + i * 0.8, 0, -3);
+    // the whole cast; ?state=walk|sit|cuffed, ?hand=1 (reaching out), ?react=happy, ?wdbg=1 (skin weights)
+    const pal = ['#888', '#f00', '#0f0', '#00f', '#ff0', '#f0f', '#0ff', '#f80', '#fff', '#0ff', '#f80', '#fff', '#a0f', '#8f0', '#000', '#a0f', '#8f0', '#000'].map((c) => new THREE.Color(c));
+    CHAR_MODELS.forEach((name, i) => {
+      const c = new Character(randomLook(1000 + i * 7, { model: name, ...(name === 'guard' ? { hat: 'officer' } : {}) }));
+      c.group.position.set((i - 4) * (+params.get('gap') || 0.8), 0, +params.get('cz') || -3);
       engine.scene.add(c.group);
       (G.testChars ||= []).push(c);
-      if (i === 4) c.setState('walk');
+      if (params.get('state')) c.setState(params.get('state'));
+      else if (i === 4) c.setState('walk');
+      if (params.get('hand')) c.handOut = 1;
+      if (params.get('react')) c.react(params.get('react'), 1e9);
+      if (params.get('wdbg') && c.shared) {
+        const g = c.mesh.geometry.clone(), si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+        const col = new Float32Array(si.count * 3), t = new THREE.Color();
+        for (let v = 0; v < si.count; v++) {
+          let bk = 0;
+          for (let k = 1; k < 4; k++) if (sw.getComponent(v, k) > sw.getComponent(v, bk)) bk = k;
+          t.copy(pal[si.getComponent(v, bk)]).multiplyScalar(0.35 + 0.65 * sw.getComponent(v, bk));
+          col[v * 3] = t.r; col[v * 3 + 1] = t.g; col[v * 3 + 2] = t.b;
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        c.mesh.geometry = g;
+        c.mesh.material = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false });
+      }
+    });
+    if (params.get('portraits')) {
+      // passport photos of the whole cast, along the top of the screen
+      import('./portrait.js').then(({ portrait }) => {
+        const bar = document.createElement('div');
+        bar.style.cssText = 'position:fixed;left:0;top:0;display:flex;gap:4px;z-index:99';
+        for (const c of G.testChars) { const im = new Image(); im.src = portrait(c, params.get('portraits')); im.style.width = '138px'; bar.appendChild(im); }
+        document.body.appendChild(bar);
+      });
     }
     player.teleport(0.2, -0.8, 0);
     player.pitch = -0.12;
+    if (params.get('cam')) window.__camOverride = { p: params.get('cam').split(',').map(Number), t: params.get('look').split(',').map(Number) };
   }
   if (params.get('test') === 'cars') {
     const types = ['kometa', 'volna', 'tundra', 'bubo', 'police', 'mamut', 'kasten', 'comet'];
@@ -280,6 +310,13 @@ function runTest(engine, player) {
       v.group.rotation.y = -0.5;
       engine.scene.add(v.group);
       (G.testVeh ||= []).push(v);
+      if (params.get('drivers')) {
+        // seated like traffic seats its drivers
+        const c = new Character(randomLook(77 + i * 13, { model: CHAR_MODELS[i % CHAR_MODELS.length] }));
+        if (params.get('hand')) c.handOut = 1;
+        TrafficCar.prototype.seatDriver.call({ driver: c, vehicle: v });
+        (G.testChars ||= []).push(c);
+      }
     });
     const sp = params.get('cam')?.split(',').map(Number) || [0, 1.7, 1];
     const lk = params.get('look')?.split(',').map(Number);

@@ -56,7 +56,12 @@ export class TrafficCar {
     const ch = this.driver;
     const v = this.vehicle;
     ch.setState('sit');
-    ch.group.position.set(v.driverSeat.x, v.driverSeat.y - ch.hipsBaseY + 0.02, v.driverSeat.z);
+    // tall people (and big hats) are scaled down to fit under the roof
+    const above = ch.headCenter[1] + ch.headRadius - ch.hipsBaseY;
+    const room = v.S.body === 'convertible' ? above : v.S.roof - 0.08 - (v.driverSeat.y + 0.02);
+    const k = Math.min(1, room / above);
+    ch.group.scale.setScalar(k);
+    ch.group.position.set(v.driverSeat.x, v.driverSeat.y - ch.hipsBaseY * k + 0.02, v.driverSeat.z);
     ch.group.rotation.set(0, 0, 0);
     v.root.add(ch.group);
     this.seated = true;
