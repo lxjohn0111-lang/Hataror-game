@@ -19,6 +19,7 @@ import { TOOLS } from './data.js';
 import { clamp } from './util.js';
 import { texturesReady, setTextureScale } from './textures.js';
 import { setMeshDetail } from './sdf.js';
+import { setModelTextureScale } from './models.js';
 import { Touch, fitUI } from './touch.js';
 
 const params = new URLSearchParams(location.search);
@@ -64,7 +65,7 @@ async function boot() {
   window.addEventListener('resize', fitUI);
   // phones: coarser meshes and half-size textures keep loading and frame times down
   const mobile = Touch.mobile || SDK.isMobile();
-  if (mobile) { setMeshDetail(1.3); setTextureScale(0.5); }
+  if (mobile) { setMeshDetail(1.3); setTextureScale(0.5); setModelTextureScale(0.5); }
   setLoad(0.06, 'Pouring concrete…');
   await frame();
   const engine = new Engine($('app'), { mobile });
@@ -90,7 +91,10 @@ async function boot() {
   G.player = player;
   player.update(1 / 60); // place the camera at the post before the first frame
 
-  if (params.get('test')) return runTest(engine, player);
+  if (params.get('test')) {
+    await Promise.all(Object.keys(VTYPES).map((t) => builds[t] || buildTypeAsync(t, 1)));
+    return runTest(engine, player);
+  }
 
   const tools = new Tools(engine);
   for (const t of ['volna', 'tundra', 'bubo', 'mamut', 'kasten', ...Object.keys(VTYPES)]) builds[t] ||= buildTypeAsync(t, -1);

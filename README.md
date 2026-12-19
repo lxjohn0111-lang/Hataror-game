@@ -4,7 +4,7 @@ A cozy, funny first-person border-inspector game for the browser, built for Craz
 
 You are a cadet at Border Post 7 on the misty pine-forest pass into the fictional country of **Zolvania**, in 1987. Check papers, search vehicles for "contraband" (smuggled caviar, bootleg cassettes, a very loud parrot), approve, deny or arrest, and chase the runaways. Every Zolt (Ƶ) you earn goes towards your dream: restoring the legendary **Golden Comet** convertible in your carport.
 
-The setting, characters, documents, vehicles and art are all original. Every model is procedural: sculpted from signed-distance shapes at load time. There are no external model files.
+The setting, characters, documents, vehicles and art are all original. The vehicles are sculpted models in `public/models` (generated with Tripo, then split into body, wheels, steering wheel and lid, and given a paint mask by `node tools/process-models.mjs cars`; placements live in `tools/models.config.mjs`). Everything else, characters included, is procedural: sculpted from signed-distance shapes at load time. If a vehicle model fails to load, the game falls back to its SDF body.
 
 ## Play loop
 
@@ -81,7 +81,8 @@ Everything is generated at load time, so loading is mostly CPU work. To keep it 
 | `src/menus.js` | shop, Comet garage, report, pause |
 | `src/docs.js` | case and document generation, forgery rules |
 | `src/folder.js` | the documents UI |
-| `src/vehicles.js` | vehicle models |
+| `src/vehicles.js` | vehicles: sculpted models with paint, lamps, plates, lids and search spots |
+| `src/models.js` | loads the GLB models (meshopt-compressed) |
 | `src/character.js` | characters |
 | `src/creatures.js` | animals |
 | `src/sdfcore.js` | the SDF mesher (pure, runs in workers) |

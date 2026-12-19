@@ -1,11 +1,12 @@
-// Vehicles: smooth SDF-sculpted bodies with hollow cabins, opening lids,
-// spinning wheels, plates, lights and search spots for hidden compartments.
+// Vehicles: sculpted models (or SDF bodies as a fallback) with opening lids, spinning wheels,
+// plates, lights and search spots for hidden compartments.
 import * as THREE from 'three';
 import { meshShape, meshAsync, hex } from './sdf.js';
 import { plateTex, woodTex, tarpTex, uvMarkTex, signTex } from './textures.js';
 import { rbox } from './geom.js';
 import { G } from './core.js';
 import { clamp, damp } from './util.js';
+import { loadModel, getModel } from './models.js';
 
 export const PAINTS = [
   { name: 'Red', hex: '#a3302a' }, { name: 'Cream', hex: '#e3d6b4' }, { name: 'Blue', hex: '#5f8fb8' },
@@ -15,16 +16,64 @@ export const PAINTS = [
 ];
 
 // Body specs. Local frame: +Z forward, +X = driver side (left-hand drive), y up, ground at 0.
+// The numbers match the sculpted models in public/models; the SDF bodies are a fallback.
 const CAR = { kind: 'car', bot: 0.26, chrome: true };
+const VAN = { kind: 'van', body: 'van', W: 0.89, zFront: 2.0, zBack: -2.0, bot: 0.3, belt: 1.22, roof: 2.19, zWs: 1.72, zRf: 1.2, zRr: -1.75, zRg: -1.9, axF: 1.073, axR: -1.073, R: 0.325, chrome: false };
+const TRUCK = { kind: 'truck', body: 'truck', W: 1.12, bot: 0.68, belt: 1.82, roof: 2.55, zFront: 3.0, zBack: 0.6, zWs: 1.92, zRf: 1.58, zRr: 0.7, zRg: 0.65, axF: 1.835, axR: -1.239, R: 0.51, bedBack: -2.99, chrome: false };
 export const VTYPES = {
-  kometa: { ...CAR, label: 'Kometa 1100', body: 'hatch', W: 0.8, zFront: 1.78, zBack: -1.78, belt: 0.9, roof: 1.56, zWs: 0.7, zRf: 0.12, zRr: -1.3, zRg: -1.7, axF: 1.2, axR: -1.18, R: 0.28 },
-  volna: { ...CAR, label: 'Volna 24', body: 'sedan', W: 0.88, zFront: 2.3, zBack: -2.3, bot: 0.27, belt: 0.95, roof: 1.6, zWs: 0.88, zRf: 0.26, zRr: -0.92, zRg: -1.32, axF: 1.45, axR: -1.4, R: 0.31 },
-  tundra: { ...CAR, label: 'Tundra Estate', body: 'wagon', W: 0.88, zFront: 2.3, zBack: -2.3, bot: 0.28, belt: 0.95, roof: 1.62, zWs: 0.88, zRf: 0.26, zRr: -2.1, zRg: -2.2, axF: 1.45, axR: -1.4, R: 0.31, rack: true },
-  bubo: { kind: 'van', label: 'Bubo Minibus', body: 'van', W: 0.95, zFront: 2.25, zBack: -2.25, bot: 0.3, belt: 1.12, roof: 2.16, zWs: 1.5, zRf: 1.08, zRr: -2.13, zRg: -2.17, axF: 1.32, axR: -1.42, R: 0.33, chrome: false },
-  police: { kind: 'van', label: 'Border Guard Van', body: 'van', police: true, W: 0.95, zFront: 2.25, zBack: -2.25, bot: 0.3, belt: 1.12, roof: 2.16, zWs: 1.5, zRf: 1.08, zRr: -2.13, zRg: -2.17, axF: 1.32, axR: -1.42, R: 0.33, chrome: false },
-  mamut: { kind: 'truck', label: 'Mamut Tarp Truck', body: 'truck', bed: 'tarp', W: 1.1, bot: 0.72, belt: 1.78, roof: 2.72, zFront: 3.35, zBack: 1.4, zWs: 2.35, zRf: 2.08, zRr: 1.48, zRg: 1.46, axF: 2.55, axR: -1.9, R: 0.5, bedBack: -3.2, chrome: false },
-  kasten: { kind: 'truck', label: 'Kasten Box Truck', body: 'truck', bed: 'box', W: 1.1, bot: 0.72, belt: 1.78, roof: 2.72, zFront: 3.35, zBack: 1.4, zWs: 2.35, zRf: 2.08, zRr: 1.48, zRg: 1.46, axF: 2.55, axR: -1.9, R: 0.5, bedBack: -3.2, chrome: false },
-  comet: { ...CAR, label: 'Golden Comet', body: 'convertible', W: 0.93, zFront: 2.6, zBack: -2.6, bot: 0.25, belt: 0.86, roof: 1.3, zWs: 0.58, zRf: 0.4, zRr: -0.9, zRg: -1.05, axF: 1.62, axR: -1.58, R: 0.32 },
+  kometa: { ...CAR, label: 'Kometa 1100', body: 'hatch', W: 0.69, zFront: 1.435, zBack: -1.435, bot: 0.25, belt: 0.97, roof: 1.47, zWs: 0.68, zRf: 0.32, zRr: -1.0, zRg: -1.2, axF: 0.858, axR: -0.938, R: 0.297 },
+  volna: { ...CAR, label: 'Volna 24', body: 'sedan', W: 0.94, zFront: 2.3, zBack: -2.3, bot: 0.3, belt: 1.03, roof: 1.58, zWs: 0.96, zRf: 0.52, zRr: -1.1, zRg: -1.52, axF: 1.506, axR: -1.221, R: 0.336 },
+  tundra: { ...CAR, label: 'Tundra Estate', body: 'wagon', W: 0.85, zFront: 2.1, zBack: -2.1, bot: 0.3, belt: 1.06, roof: 1.58, zWs: 0.97, zRf: 0.5, zRr: -1.68, zRg: -1.95, axF: 1.395, axR: -1.353, R: 0.357, rack: true },
+  bubo: { ...VAN, label: 'Bubo Minibus' },
+  police: { ...VAN, label: 'Border Guard Van', police: true },
+  mamut: { ...TRUCK, label: 'Mamut Tarp Truck', bed: 'tarp' },
+  kasten: { ...TRUCK, label: 'Kasten Box Truck', bed: 'box' },
+  comet: { ...CAR, label: 'Golden Comet', body: 'convertible', W: 0.97, zFront: 2.6, zBack: -2.6, bot: 0.3, belt: 1.1, roof: 1.3, zWs: 0.92, zRf: 0.62, zRr: -0.9, zRg: -1.05, axF: 1.7, axR: -1.25, R: 0.398 },
+};
+
+// Which sculpted model each type uses, and where things sit on it (measured on the models).
+// seat: driver hip; win: z of the driver's window; bench: [z, cushion top]; glove: passenger
+// glovebox; head: [x, y, z, r] lamp glass; tail: [x, y, z, w, h]; plates: [x, y, z, width];
+// glass: panes for openings the model left empty, as [base x, y, z, top x, y, z].
+const MODEL = { kometa: 'kometa', volna: 'volna', tundra: 'tundra', bubo: 'bubo', police: 'bubo', mamut: 'truck', kasten: 'truck', comet: 'comet' };
+const VAN_FIT = {
+  seat: [0.32, 1.0, 0.7], win: 0.98, bench: [0.15, 0.68], floor: 0.31, bumper: 0.4, glove: [-0.32, 1.12, 1.35],
+  cargo: { y: 0.4, x0: -0.7, x1: 0.7, z0: -1.84, z1: -1.58, h: 0.9 }, lid: { open: 1.3, spot: [0, 1.4, -1.97], size: [1.7, 1.3, 0.25] },
+  head: [[0.66, 0.69, 1.865, 0.072]], tail: [[0.58, 1.06, -1.918, 0.07, 0.07]], plates: [[0, 0.39, 2.006, 0.4], [0, 0.56, -1.912, 0.36]],
+};
+const TRUCK_FIT = {
+  seat: [0.45, 1.48, 1.1], win: 1.3, bench: [1.2, 1.42], floor: 1.1, bumper: 0.78, glove: [-0.45, 1.4, 1.74],
+  bed: { y: 1.63, z0: -2.97, z1: 0.35, w: 1.2, h: 1.6 },
+  head: [[0.58, 1.12, 2.815, 0.09]], tail: [[1.02, 1.3, -2.995, 0.16, 0.08]], plates: [[0, 0.78, 3.006, 0.4], [0, 1.33, -2.996, 0.4]],
+  glass: [[0.92, 1.8, 1.89, 0.88, 2.44, 1.62]],
+};
+const FIT = {
+  kometa: {
+    seat: [0.25, 0.65, -0.15], win: 0.15, bench: [-0.85, 0.62], floor: 0.36, bumper: 0.47, glove: [-0.25, 0.85, 0.4],
+    cargo: { y: 0.39, x0: -0.46, x1: 0.46, z0: -1.34, z1: -1.12, h: 0.5 }, lid: { open: 1.3, spot: [0, 1.05, -1.42], size: [1.3, 0.9, 0.25] },
+    head: [[0.47, 0.78, 1.312, 0.07]], tail: [[0.6, 0.77, -1.352, 0.06, 0.14]], plates: [[0, 0.45, 1.43, 0.36], [0, 0.5, -1.43, 0.36]],
+  },
+  volna: {
+    seat: [0.4, 0.67, 0.12], win: 0.37, bench: [-0.65, 0.65], floor: 0.32, bumper: 0.5, glove: [-0.4, 0.9, 0.69],
+    cargo: { y: 0.38, x0: -0.6, x1: 0.6, z0: -2.02, z1: -1.62, h: 0.6 }, lid: { open: 1.15, spot: [0, 1.04, -1.88], size: [1.6, 0.25, 0.72] },
+    head: [[0.48, 0.77, 2.205, 0.068], [0.71, 0.77, 2.2, 0.068]], tail: [[0.68, 0.78, -2.212, 0.12, 0.14]], plates: [[0, 0.43, 2.268, 0.4], [0, 0.765, -2.218, 0.4]],
+    glass: [[0.8, 1.04, 0.94, 0.72, 1.51, 0.54], [0.8, 1.08, -1.5, 0.72, 1.52, -1.1]],
+  },
+  tundra: {
+    seat: [0.35, 0.75, 0.08], win: 0.35, bench: [-0.65, 0.68], floor: 0.35, bumper: 0.5, glove: [-0.35, 0.95, 0.6],
+    cargo: { y: 0.72, x0: -0.66, x1: 0.66, z0: -1.85, z1: -1.2, h: 0.75 }, lid: { open: 1.3, spot: [0, 1.1, -2.07], size: [1.6, 0.95, 0.25] },
+    head: [[0.68, 0.78, 1.966, 0.072]], tail: [[0.68, 0.78, -2.052, 0.13, 0.12]], plates: [[0, 0.42, 2.08, 0.4], [0, 0.77, -2.032, 0.36]],
+    glass: [[0.78, 1.05, 0.95, 0.71, 1.5, 0.53]],
+  },
+  bubo: VAN_FIT,
+  police: VAN_FIT,
+  mamut: TRUCK_FIT,
+  kasten: TRUCK_FIT,
+  comet: {
+    seat: [0.35, 0.76, 0.02], win: 0.3, bench: [-0.45, 0.5], floor: 0.43, bumper: 0.5, glove: [-0.35, 1.0, 0.6],
+    head: [[0.78, 0.89, 2.425, 0.095]], tail: [[0.88, 0.87, -2.402, 0.07, 0.17]], plates: [[0, 0.45, 2.582, 0.4], [0, 0.49, -2.556, 0.4]],
+    glass: [[0.75, 1.2, 0.9, 0.62, 1.5, 0.66]],
+  },
 };
 export const CIVIL_TYPES = ['kometa', 'volna', 'tundra', 'bubo', 'mamut', 'kasten'];
 
@@ -205,6 +254,75 @@ function colorize(geo, colorHex, paint = 0) {
   return geo;
 }
 
+// Material for the sculpted models. The albedo's alpha marks the factory paint: those texels
+// carry a grey shade that is tinted with the car's colour. The second texture holds
+// R = cabin interior, G = roughness, B = metalness.
+const NOISE = `float vh3(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
+float vn3(vec3 p){ vec3 i=floor(p); vec3 f=fract(p); f=f*f*(3.-2.*f);
+ return mix(mix(mix(vh3(i),vh3(i+vec3(1,0,0)),f.x),mix(vh3(i+vec3(0,1,0)),vh3(i+vec3(1,1,0)),f.x),f.y),
+            mix(mix(vh3(i+vec3(0,0,1)),vh3(i+vec3(1,0,1)),f.x),mix(vh3(i+vec3(0,1,1)),vh3(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
+function modelMaterial(src, paintHex, opts = {}) {
+  const m = new THREE.MeshStandardMaterial({ map: src.map, roughnessMap: src.roughnessMap, metalnessMap: src.metalnessMap, roughness: 1, metalness: 1, side: THREE.DoubleSide });
+  const u = opts.u || {
+    uPaint: { value: new THREE.Color(paintHex) }, uDirt: { value: 0.15 }, uRust: { value: 0 }, uGloss: { value: 1 }, uMetal: { value: 0 },
+    uWorn: { value: 0 }, uNoWW: { value: 0 }, uLivery: { value: opts.livery || null }, uLiv: { value: new THREE.Vector4(...(opts.liv || [0, 1, 0, 1])) },
+  };
+  m.userData.u = u;
+  if (opts.wheel) m.defines = { ...m.defines, WHEEL: '' };
+  if (opts.livery) m.defines = { ...m.defines, LIVERY: '' };
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLocal;\nvarying vec3 vNrmL;\n#ifdef WHEEL\nattribute float wr;\nvarying float vWr;\n#endif')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocal = position;\nvNrmL = normal;\n#ifdef WHEEL\nvWr = wr;\n#endif');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform vec3 uPaint; uniform float uDirt, uRust, uGloss, uMetal, uWorn, uNoWW; varying vec3 vLocal; varying vec3 vNrmL;
+#ifdef LIVERY
+uniform sampler2D uLivery; uniform vec4 uLiv;
+#endif
+#ifdef WHEEL
+varying float vWr;
+#endif
+${NOISE}`)
+      .replace('#include <map_fragment>', `
+ vec4 tx = texture2D(map, vMapUv);
+ float pm = tx.a;
+ float inner = texture2D(roughnessMap, vRoughnessMapUv).r;
+ vec3 base = tx.rgb * mix(vec3(1.0), uPaint, pm);
+ float nn = vn3(vLocal*2.7)*0.65 + vn3(vLocal*8.3)*0.35;
+ float rust = smoothstep(0.62 - uRust*0.55, 0.66 - uRust*0.55, nn) * step(0.001, uRust) * pm;
+ base = mix(base, vec3(0.40,0.21,0.11)*(0.65+0.6*vn3(vLocal*31.0)), rust);
+#ifdef LIVERY
+ {
+  float sd = vLocal.x < 0.0 ? 1.0 : -1.0;
+  vec2 lu = vec2((vLocal.z - uLiv.x) / uLiv.y * sd + 0.5, (vLocal.y - uLiv.z) / uLiv.w + 0.5);
+  if (lu.x > 0.0 && lu.x < 1.0 && lu.y > 0.0 && lu.y < 1.0) {
+   vec4 lv = texture2D(uLivery, lu);
+   base = mix(base, lv.rgb, lv.a * pm * smoothstep(0.45, 0.8, abs(vNrmL.x)));
+  }
+ }
+#endif
+ base = mix(base, vec3(0.16,0.13,0.10)*(0.6+0.8*vn3(vLocal*14.0)), uWorn * inner * 0.85);
+#ifdef WHEEL
+ {
+  float hi = max(base.r, max(base.g, base.b)), lo = min(base.r, min(base.g, base.b));
+  float ww = smoothstep(0.5, 0.58, vWr) * (1.0 - smoothstep(0.86, 0.93, vWr)) * smoothstep(0.25, 0.45, hi) * (1.0 - smoothstep(0.15, 0.35, (hi - lo) / max(hi, 1e-3))) * (1.0 - pm);
+  base = mix(base, vec3(0.025), ww * uNoWW);
+ }
+#endif
+ float dirt = smoothstep(0.85, 0.15, vLocal.y) * uDirt * (0.6 + 0.4*vn3(vLocal*6.0)) * (1.0 - inner);
+ base = mix(base, vec3(0.30,0.26,0.20), dirt);
+ diffuseColor.rgb *= base;`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+ roughnessFactor = clamp(mix(roughnessFactor, mix(0.75, 0.22, uGloss), pm * (1.0 - rust)) + dirt * 0.4 + rust * 0.5, 0.04, 1.0);`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+ metalnessFactor = mix(metalnessFactor, uMetal, pm * (1.0 - rust));`);
+  };
+  m.customProgramCacheKey = () => 'vehicleModel1' + (opts.wheel ? 'w' : '') + (opts.livery ? 'l' : '');
+  return m;
+}
+
 const M = {};
 function mats() {
   if (M.ready) return M;
@@ -223,6 +341,10 @@ function mats() {
   M.wood = new THREE.MeshStandardMaterial({ map: wt.map, normalMap: wt.normalMap, roughness: 0.85 });
   M.tarp = new THREE.MeshStandardMaterial({ map: tt.map, normalMap: tt.normalMap, roughness: 0.95, side: THREE.DoubleSide });
   M.hit = new THREE.MeshBasicMaterial({ visible: false });
+  M.headGlow = new THREE.MeshBasicMaterial({ color: 0xfff1cf, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  M.vcol = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+  M.bedV = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  M.tarpV = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   M.lightbarRed = new THREE.MeshStandardMaterial({ color: 0x8a1010, emissive: 0xff2010, emissiveIntensity: 0.2, roughness: 0.3 });
   M.lightbarBlue = new THREE.MeshStandardMaterial({ color: 0x10308a, emissive: 0x2050ff, emissiveIntensity: 0.2, roughness: 0.3 });
   return M;
@@ -232,11 +354,32 @@ function mats() {
 // A type's geometry is described as mesh jobs, built synchronously or in mesher workers.
 const typeCache = new Map();
 const typePending = new Map();
-function typeSpec(type) {
+function typeSpec(type, model = null) {
   const S = VTYPES[type];
   const D = derived(S);
   const palette = { ...PALETTE };
   if (S.police) palette.paint2 = hex('#f0efe9');
+  if (model) {
+    // sculpted body: only the truck's cargo body (tarp or box) is still meshed here
+    const out = { S, D, model, fit: FIT[type] };
+    const jobs = {};
+    if (S.kind === 'truck') {
+      const b = out.fit.bed, H = b.h, bc = (b.z0 + b.z1) / 2, bl = (b.z1 - b.z0) / 2;
+      out.bed = { ...b, signY: b.y + H / 2 };
+      if (S.bed === 'tarp') {
+        jobs.tarpGeo = [[
+          { t: 'box', c: [0, b.y + H / 2, bc], h: [b.w + 0.06, H / 2, bl + 0.02], r: 0.16, mat: 'tarp' },
+          { t: 'box', sub: true, c: [0, b.y + (H - 0.12) / 2 - 0.03, bc - 0.3], h: [b.w, (H - 0.12) / 2 + 0.03, bl + 0.1], r: 0.1, k: 0.01 },
+        ], { cell: 0.045, palette, ao: true, aoStep: 0.08, colorNoise: 0.04 }];
+      } else {
+        jobs.bedGeo = [[
+          { t: 'box', c: [0, b.y + H / 2, bc], h: [b.w + 0.07, H / 2, bl + 0.02], r: 0.06, mat: 'box' },
+          { t: 'box', sub: true, c: [0, b.y + H / 2 - 0.02, bc - 0.12], h: [b.w, H / 2 - 0.04, bl + 0.05], r: 0.04, k: 0.01 },
+        ], { cell: 0.04, palette, ao: true, aoStep: 0.07, paintMats: [] }];
+      }
+    }
+    return { out, jobs };
+  }
   const jobs = {
     body: [bodyPrims(S, D), { cell: S.kind === 'truck' ? 0.04 : 0.032, palette, ao: true, aoStep: 0.05, paintMats: ['paint'], colorNoise: 0.015 }],
     seats: [seatPrims(S, D), { cell: 0.03, palette: S.body === 'convertible' ? { ...palette, seat: hex('#e9dcc0'), seat2: hex('#c8402e') } : palette, ao: true, aoStep: 0.04 }],
@@ -255,7 +398,7 @@ function typeSpec(type) {
     }
     bedP.push({ t: 'capsule', sub: true, a: [-2, S.R, S.axR], b: [2, S.R, S.axR], ra: S.R + 0.06, k: 0.02 });
     out.bedY = bedY + 0.06;
-    out.bed = { z0: bz0, z1: bz1, y: bedY + 0.06 };
+    out.bed = { z0: bz0, z1: bz1, y: bedY + 0.06, w: S.W, h: 1.9, signY: bedY + 1.06 };
     if (S.bed === 'tarp') {
       for (const sx of [-1, 1]) bedP.push({ t: 'box', c: [sx * S.W, bedY + 0.32, bc], h: [0.035, 0.28, bl], r: 0.02, mat: 'board', k: 0.01 });
       bedP.push({ t: 'box', c: [0, bedY + 0.32, bz1 - 0.03], h: [S.W, 0.28, 0.035], r: 0.02, mat: 'board', k: 0.01 });
@@ -277,7 +420,7 @@ function typeSpec(type) {
 
 function buildType(type) {
   if (typeCache.has(type)) return typeCache.get(type);
-  const { out, jobs } = typeSpec(type);
+  const { out, jobs } = typeSpec(type, (MODEL[type] && getModel(MODEL[type])) || null);
   for (const k in jobs) out[k] = meshShape(...jobs[k]);
   typeCache.set(type, out);
   return out;
@@ -289,13 +432,18 @@ export function typeReady(type) { return typeCache.has(type); }
 export function buildTypeAsync(type, prio = 0) {
   if (typeCache.has(type)) return Promise.resolve(typeCache.get(type));
   if (typePending.has(type)) return typePending.get(type);
-  const { out, jobs } = typeSpec(type);
-  const keys = Object.keys(jobs);
-  const p = Promise.all(keys.map((k) => meshAsync(...jobs[k], prio))).then((geos) => {
-    keys.forEach((k, i) => { out[k] = geos[i]; });
-    if (!typeCache.has(type)) typeCache.set(type, out);
-    typePending.delete(type);
-    return typeCache.get(type);
+  const name = MODEL[type];
+  // the sculpted model if it loads, the SDF body otherwise
+  const model = name ? loadModel(name).catch((e) => { console.warn(`model ${name}:`, e); return null; }) : Promise.resolve(null);
+  const p = model.then((m) => {
+    const { out, jobs } = typeSpec(type, m);
+    const keys = Object.keys(jobs);
+    return Promise.all(keys.map((k) => meshAsync(...jobs[k], prio))).then((geos) => {
+      keys.forEach((k, i) => { out[k] = geos[i]; });
+      if (!typeCache.has(type)) typeCache.set(type, out);
+      typePending.delete(type);
+      return typeCache.get(type);
+    });
   });
   typePending.set(type, p);
   return p;
@@ -367,16 +515,29 @@ export class Vehicle {
     this.group.name = 'vehicle';
     this.root = new THREE.Group(); // body roll/pitch
     this.group.add(this.root);
-    this.mat = vehicleMaterial(this.paint.hex);
+    this.model = T.model || null;
+    this.fit = T.fit || null;
+    if (this.model) {
+      // sculpted model: body, seats and glass come from the file (parts are added in buildDetails)
+      const src = this.model.parts.body[0].material;
+      const livery = S.police ? policeLivery() : null;
+      this.mat = modelMaterial(src, this.paint.hex, { livery, liv: [-0.25, 3.6, S.belt - 0.28, 0.45] });
+      if (type === 'comet') this.wheelMat = modelMaterial(src, this.paint.hex, { wheel: true, u: this.mat.userData.u });
+      this.body = new THREE.Group();
+      this.seats = new THREE.Group();
+      this.root.add(this.body);
+    } else {
+      this.mat = vehicleMaterial(this.paint.hex);
+      this.body = new THREE.Mesh(T.body, this.mat);
+      this.body.castShadow = true;
+      this.body.receiveShadow = true;
+      this.root.add(this.body);
+      this.seats = new THREE.Mesh(T.seats, this.mat);
+      this.seats.castShadow = true;
+      this.root.add(this.seats);
+    }
     this.mat.userData.u.uDirt.value = opts.dirt ?? 0.15;
     if (S.police) { this.mat.userData.u.uDirt.value = 0.05; }
-    this.body = new THREE.Mesh(T.body, this.mat);
-    this.body.castShadow = true;
-    this.body.receiveShadow = true;
-    this.root.add(this.body);
-    this.seats = new THREE.Mesh(T.seats, this.mat);
-    this.seats.castShadow = true;
-    this.root.add(this.seats);
     this.length = S.zFront - (S.bedBack ?? S.zBack);
     this.front = S.zFront;
     this.back = S.bedBack ?? S.zBack;
@@ -389,9 +550,16 @@ export class Vehicle {
     this.uvDecals = [];
     this.cargoSlots = [];
     this.wheels = [];
-    this.driverSeat = new THREE.Vector3(S.kind === 'truck' ? S.W * 0.42 : D.sx, D.floor + 0.29, D.zSeat - 0.02);
-    this.passengerSeat = new THREE.Vector3(-(S.kind === 'truck' ? S.W * 0.42 : D.sx), D.floor + 0.29, D.zSeat - 0.02);
-    this.windowPoint = new THREE.Vector3(S.W + 0.05, S.belt + 0.2, D.zSeat + 0.15);
+    const F = this.fit;
+    if (F) {
+      this.driverSeat = new THREE.Vector3(...F.seat);
+      this.passengerSeat = new THREE.Vector3(-F.seat[0], F.seat[1], F.seat[2]);
+      this.windowPoint = new THREE.Vector3(S.W + 0.05, S.belt + 0.2, F.win);
+    } else {
+      this.driverSeat = new THREE.Vector3(S.kind === 'truck' ? S.W * 0.42 : D.sx, D.floor + 0.29, D.zSeat - 0.02);
+      this.passengerSeat = new THREE.Vector3(-(S.kind === 'truck' ? S.W * 0.42 : D.sx), D.floor + 0.29, D.zSeat - 0.02);
+      this.windowPoint = new THREE.Vector3(S.W + 0.05, S.belt + 0.2, D.zSeat + 0.15);
+    }
     this.buildDetails(T);
     this.buildSpots(T);
     if (type === 'comet') {
@@ -421,8 +589,184 @@ export class Vehicle {
       r.add(m);
       return m;
     };
-    // glass
     const W = S.W, belt = S.belt, roof = S.roof;
+    if (this.model) this.buildModelParts();
+    else this.buildSdfParts(T, add);
+    // truck bed / box / tarp
+    if (S.kind === 'truck') this.buildCargoBody(T, add);
+    // roof rack
+    if (S.rack) {
+      const g = new THREE.Group();
+      for (const sx of [-1, 1]) {
+        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.7, 8), M.chrome);
+        rail.rotation.x = Math.PI / 2;
+        rail.position.set(sx * (W - 0.16), S.roof + 0.06, (S.zRf + S.zRr) / 2);
+        g.add(rail);
+        for (const z of [S.zRf - 0.25, S.zRr + 0.25]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.07, 0.04), M.dark);
+          leg.position.set(sx * (W - 0.16), S.roof + 0.02, z);
+          g.add(leg);
+        }
+      }
+      r.add(g);
+      this.roofRackY = S.roof + 0.1;
+    }
+    // police livery
+    if (S.police) {
+      const bar = new THREE.Group();
+      const base = new THREE.Mesh(rbox(1.1, 0.07, 0.26, 0.03), M.dark);
+      bar.add(base);
+      const red = new THREE.Mesh(rbox(0.5, 0.1, 0.22, 0.04), M.lightbarRed);
+      red.position.set(0.27, 0.07, 0);
+      const blue = new THREE.Mesh(rbox(0.5, 0.1, 0.22, 0.04), M.lightbarBlue);
+      blue.position.set(-0.27, 0.07, 0);
+      bar.add(red, blue);
+      bar.position.set(0, S.roof + 0.04, S.zRf - 0.35);
+      r.add(bar);
+      this.lightbar = { red, blue };
+      if (!this.model) {
+        // the sculpted model paints the livery in its shader
+        const sm = new THREE.MeshStandardMaterial({ map: policeLivery(), transparent: true, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 });
+        for (const sx of [-1, 1]) {
+          const s = add(new THREE.PlaneGeometry(3.6, 0.45), sm, sx * (W + 0.004), S.belt - 0.28, -0.25);
+          s.rotation.y = sx * Math.PI / 2;
+        }
+      }
+    }
+    // shadow blob for soft contact
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(W * 2.5, this.length + 0.6), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false, alphaMap: blobTex() }));
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.set(0, 0.02, (S.zFront + (S.bedBack ?? S.zBack)) / 2);
+    sh.renderOrder = -1;
+    this.group.add(sh);
+  }
+
+  // sculpted model: body, wheels, steering wheel and lid come from the file; lamps, plates and
+  // missing panes are added on top.
+  buildModelParts() {
+    const S = this.S, M = mats(), mdl = this.model, info = mdl.info, F = this.fit;
+    const r = this.root;
+    const meshes = (name, mat, parent, offset) => {
+      const out = [];
+      for (const p of mdl.parts[name] || []) {
+        const glass = p.material.name === 'glass';
+        const m = new THREE.Mesh(p.geometry, glass ? M.glass : mat);
+        m.castShadow = !glass;
+        m.receiveShadow = !glass;
+        if (offset) m.position.set(-offset[0], -offset[1], -offset[2]);
+        parent.add(m);
+        out.push(m);
+      }
+      return out;
+    };
+    meshes('body', this.mat, this.body);
+    // wheels: pivot at the hub, model-frame geometry shifted back by the hub position
+    this.wheels = [];
+    info.wheels.forEach((w, i) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(...w.p);
+      const spin = new THREE.Group();
+      pivot.add(spin);
+      for (const m of meshes('wheel' + i, this.wheelMat || this.mat, spin, w.p)) {
+        const g = m.geometry;
+        if (this.wheelMat && !g.attributes.wr) {
+          // radial fraction from the hub, for the comet's whitewalls
+          const p = g.attributes.position, wr = new Float32Array(p.count);
+          for (let k = 0; k < p.count; k++) wr[k] = Math.hypot(p.getY(k) - w.p[1], p.getZ(k) - w.p[2]) / w.r;
+          g.setAttribute('wr', new THREE.BufferAttribute(wr, 1));
+        }
+      }
+      r.add(pivot);
+      this.wheels.push({ pivot, spin, front: w.front, sx: Math.sign(w.p[0]) });
+    });
+    // steering wheel: spins about its column
+    if (info.steer && mdl.parts.steer) {
+      const st = info.steer;
+      const base = new THREE.Group();
+      base.position.set(...st.p);
+      base.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...st.axis).normalize().negate());
+      base.updateMatrix();
+      const inv = base.matrix.clone().invert();
+      const sw = new THREE.Group();
+      base.add(sw);
+      for (const m of meshes('steer', this.mat, sw)) {
+        inv.decompose(m.position, m.quaternion, m.scale);
+        m.castShadow = false;
+      }
+      r.add(base);
+      this.steeringWheel = sw;
+    }
+    // trunk lid / rear hatch: hinged at its front (top) edge
+    let lidPivot = null, lidBox = null;
+    if (info.lid && mdl.parts.lid) {
+      const [hy, hz] = info.lid.hinge;
+      lidPivot = new THREE.Group();
+      lidPivot.position.set(0, hy, hz);
+      const ms = meshes('lid', this.mat, lidPivot, [0, hy, hz]);
+      r.add(lidPivot);
+      lidBox = info.lid.box;
+      this.modelLid = { pivot: lidPivot, mesh: ms[0], axis: 'x', open: F.lid?.open ?? 1.2, t: 0, target: 0 };
+      this.lids.push(this.modelLid);
+    }
+    // parent to the lid if the point sits on it, so lamps and plates swing with it
+    const at = (obj, x, y, z) => {
+      const b = lidBox;
+      if (b && x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && z >= b[4] - 0.03 && z <= b[5] + 0.03) {
+        obj.position.set(x, y - lidPivot.position.y, z - lidPivot.position.z);
+        lidPivot.add(obj);
+      } else {
+        obj.position.set(x, y, z);
+        r.add(obj);
+      }
+      return obj;
+    };
+    // panes for openings the model left empty (windscreens)
+    for (const [bx, by, bz, tx, ty, tz] of F.glass || []) {
+      r.add(new THREE.Mesh(quadGeo([-bx, by, bz], [bx, by, bz], [tx, ty, tz], [-tx, ty, tz]), M.glass));
+    }
+    // headlamp glow (lit at night) and, on the wreck, empty sockets
+    const disc = GEO.disc || (GEO.disc = new THREE.CircleGeometry(1, 24));
+    this.headlights = [];
+    for (const [x, y, z, rad] of F.head) for (const sx of [-1, 1]) {
+      const g = new THREE.Mesh(disc, M.headGlow);
+      g.scale.setScalar(rad);
+      g.position.set(sx * x, y, z + 0.004);
+      g.renderOrder = 2;
+      r.add(g);
+      this.headlights.push(g);
+      if (this.type === 'comet') {
+        const s = new THREE.Mesh(disc, M.dark);
+        s.scale.setScalar(rad * 1.08);
+        s.position.set(sx * x, y, z + 0.008);
+        r.add(s);
+        (this.sockets ||= []).push(s);
+      }
+    }
+    // brake lights
+    this.tailMat = new THREE.MeshBasicMaterial({ color: 0xff2a14, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    for (const [x, y, z, w, h] of F.tail) for (const sx of [-1, 1]) {
+      const t = new THREE.Mesh(new THREE.PlaneGeometry(w, h), this.tailMat);
+      t.rotation.y = Math.PI;
+      t.renderOrder = 2;
+      at(t, sx * x, y, z - 0.004);
+    }
+    // plates
+    const pm = new THREE.MeshStandardMaterial({ map: plateTex(this.plate, this.plateStyle, this.plateCode), roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 });
+    this.plateMat = pm;
+    F.plates.forEach(([x, y, z, w], i) => {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), pm);
+      p.renderOrder = 1;
+      if (i === 0) { p.position.set(x, y, z + 0.004); r.add(p); }
+      else { p.rotation.y = Math.PI; at(p, x, y, z - 0.004); }
+    });
+  }
+
+  // SDF body details: glass, lamps, plates, steering wheel and wheels
+  buildSdfParts(T, add) {
+    const S = this.S, D = this.D, M = mats();
+    const r = this.root;
+    const W = S.W, belt = S.belt, roof = S.roof;
+    // glass
     if (S.body !== 'convertible') {
       add(quadGeo([-(W - 0.08), belt + 0.01, S.zWs + 0.012], [W - 0.08, belt + 0.01, S.zWs + 0.012], [W - 0.12, roof - 0.07, S.zRf + 0.012], [-(W - 0.12), roof - 0.07, S.zRf + 0.012]), M.glass, 0, 0, 0);
       const sideGlass = (sx, zA, zB2, slopeFront) => {
@@ -531,89 +875,38 @@ export class Vehicle {
         }
       }
     }
-    // truck bed / box / tarp
-    if (S.kind === 'truck') {
-      const bed = new THREE.Mesh(T.bedGeo, S.bed === 'box' ? this.mat : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
+  }
+
+  // truck cargo body: tarp or box with the company's sign
+  buildCargoBody(T, add) {
+    const S = this.S, M = mats(), b = T.bed;
+    if (T.bedGeo) {
+      const bed = new THREE.Mesh(T.bedGeo, S.bed === 'box' ? (this.model ? M.vcol : this.mat) : M.bedV);
       bed.castShadow = true;
       bed.receiveShadow = true;
-      r.add(bed);
-      if (S.bed === 'tarp') {
-        const tarp = new THREE.Mesh(T.tarpGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
-        tarp.castShadow = true;
-        r.add(tarp);
-      } else {
-        // company sign on the box
-        const company = this.company || 'ZOLTRANS';
-        const tex = signTex('box' + company, 512, 160, (ctx, w, h) => {
-          ctx.fillStyle = 'rgba(0,0,0,0)';
-          ctx.clearRect(0, 0, w, h);
-          ctx.fillStyle = '#2f4a6e';
-          ctx.font = 'bold 92px Oswald, Arial';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(company, w / 2, h / 2 + 4);
-        });
-        const sm = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.7 });
-        this.signMat = sm;
-        for (const sx of [-1, 1]) {
-          const s = add(new THREE.PlaneGeometry(2.6, 0.8), sm, sx * (W + 0.075), T.bed.y + 1.0, (T.bed.z0 + T.bed.z1) / 2);
-          s.rotation.y = sx * Math.PI / 2;
-        }
-      }
+      this.root.add(bed);
     }
-    // roof rack
-    if (S.rack) {
-      const g = new THREE.Group();
-      for (const sx of [-1, 1]) {
-        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.7, 8), M.chrome);
-        rail.rotation.x = Math.PI / 2;
-        rail.position.set(sx * (W - 0.16), S.roof + 0.06, (S.zRf + S.zRr) / 2);
-        g.add(rail);
-        for (const z of [S.zRf - 0.25, S.zRr + 0.25]) {
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.07, 0.04), M.dark);
-          leg.position.set(sx * (W - 0.16), S.roof + 0.02, z);
-          g.add(leg);
-        }
-      }
-      r.add(g);
-      this.roofRackY = S.roof + 0.1;
-    }
-    // police livery
-    if (S.police) {
-      const bar = new THREE.Group();
-      const base = new THREE.Mesh(rbox(1.1, 0.07, 0.26, 0.03), M.dark);
-      bar.add(base);
-      const red = new THREE.Mesh(rbox(0.5, 0.1, 0.22, 0.04), M.lightbarRed);
-      red.position.set(0.27, 0.07, 0);
-      const blue = new THREE.Mesh(rbox(0.5, 0.1, 0.22, 0.04), M.lightbarBlue);
-      blue.position.set(-0.27, 0.07, 0);
-      bar.add(red, blue);
-      bar.position.set(0, S.roof + 0.04, S.zRf - 0.35);
-      r.add(bar);
-      this.lightbar = { red, blue };
-      const tex = signTex('policeSide', 1024, 128, (ctx, w, h) => {
+    if (S.bed === 'tarp') {
+      const tarp = new THREE.Mesh(T.tarpGeo, M.tarpV);
+      tarp.castShadow = true;
+      this.root.add(tarp);
+    } else {
+      const company = this.company || 'ZOLTRANS';
+      const tex = signTex('box' + company, 512, 160, (ctx, w, h) => {
         ctx.clearRect(0, 0, w, h);
-        ctx.fillStyle = '#2e5e3a';
-        ctx.fillRect(0, 70, w, 40);
-        ctx.fillStyle = '#c9a43a';
-        ctx.fillRect(0, 112, w, 8);
-        ctx.fillStyle = '#2e5e3a';
-        ctx.font = 'bold 58px Oswald, Arial';
+        ctx.fillStyle = '#2f4a6e';
+        ctx.font = 'bold 92px Oswald, Arial';
         ctx.textAlign = 'center';
-        ctx.fillText('BORDER GUARD · ZOLVANIA', w / 2, 58);
+        ctx.textBaseline = 'middle';
+        ctx.fillText(company, w / 2, h / 2 + 4);
       });
-      const sm = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 });
+      const sm = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.7 });
+      this.signMat = sm;
       for (const sx of [-1, 1]) {
-        const s = add(new THREE.PlaneGeometry(3.6, 0.45), sm, sx * (W + 0.004), S.belt - 0.28, -0.25);
+        const s = add(new THREE.PlaneGeometry(2.6, 0.8), sm, sx * (b.w + 0.075), b.signY, (b.z0 + b.z1) / 2);
         s.rotation.y = sx * Math.PI / 2;
       }
     }
-    // shadow blob for soft contact
-    const sh = new THREE.Mesh(new THREE.PlaneGeometry(W * 2.5, this.length + 0.6), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false, alphaMap: blobTex() }));
-    sh.rotation.x = -Math.PI / 2;
-    sh.position.set(0, 0.02, (S.zFront + (S.bedBack ?? S.zBack)) / 2);
-    sh.renderOrder = -1;
-    this.group.add(sh);
   }
 
   // ------------------------------------------------------------ search spots
@@ -653,6 +946,7 @@ export class Vehicle {
   }
 
   buildSpots(T) {
+    if (this.model) return this.buildModelSpots(T);
     const S = this.S, D = this.D, M = mats();
     const W = S.W;
     const truck = S.kind === 'truck';
@@ -762,6 +1056,82 @@ export class Vehicle {
     // fix uv-decal for rearSeat / roof inside cabin
   }
 
+  // search spots on a sculpted model, placed from the measured fit
+  buildModelSpots(T) {
+    const S = this.S, F = this.fit, M = mats();
+    const W = S.W;
+    const truck = S.kind === 'truck';
+    // --- cargo access
+    if (this.modelLid) {
+      const lid = this.modelLid;
+      this.cargoLid = lid;
+      const sedan = S.body === 'sedan';
+      this.addSpot({ id: sedan ? 'trunk' : 'hatch', label: sedan ? 'Trunk' : 'Rear hatch', tool: 'hand', verb: sedan ? 'Open trunk' : 'Open rear hatch', pos: F.lid.spot, size: F.lid.size, lid, kind: 'lid' });
+      this.cargoArea = { ...F.cargo };
+    } else if (truck) {
+      const b = T.bed;
+      if (S.bed === 'tarp') {
+        // rear tarp flap (rolls up)
+        const flapGeo = new THREE.PlaneGeometry(b.w * 2 + 0.14, b.h - 0.1, 1, 1);
+        flapGeo.translate(0, -(b.h - 0.1) / 2, 0);
+        const flap = new THREE.Mesh(flapGeo, M.tarp);
+        const pivot = new THREE.Group();
+        pivot.position.set(0, b.y + b.h - 0.05, b.z0 - 0.04);
+        pivot.add(flap);
+        this.root.add(pivot);
+        const lid = { pivot, mesh: flap, axis: 'roll', open: 1, t: 0, target: 0 };
+        this.lids.push(lid);
+        this.cargoLid = lid;
+        this.addSpot({ id: 'tarp', label: 'Tarp flap', tool: 'hand', verb: 'Roll up tarp', pos: [0, b.y + b.h / 2, b.z0 - 0.06], size: [b.w * 2, b.h, 0.3], lid, kind: 'lid' });
+      } else {
+        const doorW = b.w + 0.05;
+        const mk = (sx) => {
+          const geo = colorize(rbox(doorW, b.h - 0.06, 0.05, 0.02), '#e9e5d9', 0);
+          return this.addLid({ geo, mat: M.vcol, hinge: [sx * (b.w + 0.06), b.y + b.h / 2, b.z0 - 0.04], offset: [-sx * doorW / 2, 0, 0], open: sx * 1.9, axis: 'y' });
+        };
+        const l1 = mk(1), l2 = mk(-1);
+        for (const l of [l1, l2]) {
+          const h = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.5, 0.03), M.chrome);
+          h.position.set(l.mesh.position.x * 1.7, 0, -0.04);
+          l.pivot.add(h);
+        }
+        this.cargoLid = l1;
+        this.cargoLid2 = l2;
+        this.addSpot({ id: 'boxdoors', label: 'Cargo doors', tool: 'hand', verb: 'Open cargo doors', pos: [0, b.y + b.h / 2, b.z0 - 0.06], size: [b.w * 2, b.h, 0.3], lid: l1, lid2: l2, kind: 'lid' });
+      }
+      this.cargoArea = { y: b.y, x0: -b.w + 0.3, x1: b.w - 0.3, z0: b.z0 + 0.35, z1: b.z1 - 0.3, h: b.h - 0.2, truck: true };
+    }
+    // --- glovebox door on the passenger side of the dashboard
+    {
+      const [gx, gy, gz] = F.glove;
+      const geo = colorize(rbox(0.32, 0.15, 0.03, 0.01), '#2c2a28', 0);
+      const lid = this.addLid({ geo, mat: M.vcol, hinge: [gx, gy - 0.075, gz - 0.016], offset: [0, 0.075, 0], open: -1.1 });
+      lid.mesh.castShadow = false;
+      this.addSpot({ id: 'glovebox', label: 'Glovebox', tool: 'hand', verb: 'Open glovebox', pos: [gx, gy, gz - 0.03], size: [0.36, 0.2, 0.12], lid, kind: 'lid' });
+      this.gloveboxPos = new THREE.Vector3(gx, gy, gz + 0.06);
+    }
+    // --- hidden compartments (screwdriver / crowbar / knife)
+    const [benchZ, benchY] = F.bench;
+    if (!truck) {
+      this.addSpot({ id: 'doorPanel', label: 'Door panel', tool: 'screwdriver', verb: 'Unscrew door panel', pos: [-(W + 0.005), (S.bot + S.belt) / 2 + 0.05, F.seat[2] + 0.1], size: [0.1, 0.4, 0.7], uvNormal: [-1, 0, 0], uvSize: [0.75, 0.42], kind: 'panel' });
+      this.addSpot({ id: 'fuel', label: 'Fuel tank', tool: 'screwdriver', verb: 'Unscrew tank cover', pos: [0, S.bot + 0.02, S.zBack + 0.6], size: [W * 1.4, 0.2, 0.6], uvNormal: [0, -1, 0], kind: 'panel', crouch: true });
+      this.addSpot({ id: 'bumper', label: 'Front bumper', tool: 'screwdriver', verb: 'Unscrew bumper', pos: [0, F.bumper, S.zFront + 0.08], size: [W * 2, 0.2, 0.12], uvNormal: [0, 0, 1], uvSize: [1.2, 0.18], kind: 'panel' });
+      this.addSpot({ id: 'rearSeat', label: 'Rear seat', tool: 'knife', verb: 'Cut seat cushion', pos: [0, benchY + 0.02, benchZ + 0.02], size: [W * 1.4, 0.16, 0.42], uvNormal: [0, 1, 0], uvSize: [0.8, 0.4], kind: 'cut' });
+      if (S.body !== 'convertible') this.addSpot({ id: 'roofLining', label: 'Roof lining', tool: 'knife', verb: 'Cut roof lining', pos: [0, S.roof - 0.1, (S.zRf + S.zRr) / 2], size: [W * 1.4, 0.06, 0.9], uvNormal: [0, -1, 0], uvSize: [0.9, 0.7], kind: 'cut' });
+      if (this.cargoArea) this.addSpot({ id: 'spare', label: 'Spare tyre well', tool: 'crowbar', verb: 'Pry up the floor', pos: [0, this.cargoArea.y + 0.03, (this.cargoArea.z0 + this.cargoArea.z1) / 2], size: [W * 1.2, 0.08, 0.5], uvNormal: [0, 1, 0], uvSize: [0.7, 0.45], kind: 'panel', needsLid: 'cargo' });
+    } else {
+      this.addSpot({ id: 'fuel', label: 'Fuel tank', tool: 'screwdriver', verb: 'Unscrew tank cover', pos: [0.95, 0.85, 0.2], size: [0.5, 0.45, 0.8], uvNormal: [1, 0, 0], uvSize: [0.6, 0.35], kind: 'panel' });
+      this.addSpot({ id: 'toolbox', label: 'Underbody toolbox', tool: 'crowbar', verb: 'Pry open toolbox', pos: [-0.98, 0.95, -0.3], size: [0.4, 0.4, 0.8], uvNormal: [-1, 0, 0], uvSize: [0.7, 0.35], kind: 'panel' });
+      const tb = new THREE.Mesh(colorize(rbox(0.32, 0.34, 0.8, 0.03), '#3c4044', 0), M.vcol);
+      tb.position.set(-1.0, 0.95, -0.3);
+      tb.castShadow = true;
+      this.root.add(tb);
+      this.addSpot({ id: 'cabSeat', label: 'Cab bench', tool: 'knife', verb: 'Cut seat cushion', pos: [0, benchY + 0.02, benchZ], size: [W * 1.4, 0.16, 0.42], uvNormal: [0, 1, 0], uvSize: [1.2, 0.4], kind: 'cut' });
+      this.addSpot({ id: 'bumper', label: 'Front bumper', tool: 'screwdriver', verb: 'Unscrew bumper', pos: [0, F.bumper, S.zFront + 0.08], size: [W * 2, 0.2, 0.12], uvNormal: [0, 0, 1], uvSize: [1.4, 0.18], kind: 'panel' });
+    }
+    if (S.rack) this.roofBagSlot = new THREE.Vector3(0, S.roof + 0.1, (S.zRf + S.zRr) / 2);
+  }
+
   isLidOpen(lid) { return lid && lid.target > 0.5; }
 
   setLid(lid, open) {
@@ -780,6 +1150,11 @@ export class Vehicle {
     u.uGloss.value = stage >= 10 ? 1.25 : stage >= 6 ? 0.9 : 0.1;
     u.uDirt.value = stage >= 10 ? 0 : stage >= 2 ? 0.1 : 0.55;
     this.seats.visible = stage >= 7;
+    if (this.model) {
+      u.uWorn.value = stage >= 7 ? 0 : 1;
+      u.uNoWW.value = stage >= 8 ? 0 : 1;
+      if (this.sockets) for (const k of this.sockets) k.visible = stage < 9;
+    }
     for (const w of this.wheels) w.pivot.visible = stage >= 3;
     if (this.whitewalls) for (const w of this.whitewalls) w.visible = stage >= 8;
     for (const h of this.headlights) h.visible = stage >= 9;
@@ -788,7 +1163,9 @@ export class Vehicle {
   }
 
   setNight(k) {
-    if (this.headlights) for (const h of this.headlights) h.material.emissiveIntensity = 0.15 + k * 3;
+    this.night = k;
+    if (this.model) mats().headGlow.opacity = k * 0.85;
+    else if (this.headlights) for (const h of this.headlights) h.material.emissiveIntensity = 0.15 + k * 3;
   }
 
   update(dt) {
@@ -803,7 +1180,8 @@ export class Vehicle {
     const shake = this.engineOn ? Math.sin(G.time * 47 + this.id) * 0.0025 : 0;
     this.root.rotation.x = damp(this.root.rotation.x, -this.braking * 0.025 + (this.accel || 0) * 0.012, 6, dt);
     this.root.position.y = (this.type === 'comet' && this.stage < 3 ? -0.06 : 0) + shake;
-    this.tailMat.emissiveIntensity = 0.15 + this.braking * 2.5;
+    if (this.model) this.tailMat.opacity = this.braking * 0.9 + (this.night || 0) * 0.3;
+    else this.tailMat.emissiveIntensity = 0.15 + this.braking * 2.5;
     // lids
     for (const l of this.lids) {
       l.t = damp(l.t, l.target, 5, dt);
@@ -846,10 +1224,26 @@ export class Vehicle {
       }
     });
     this.mat.dispose();
+    if (this.wheelMat) this.wheelMat.dispose();
     if (this.group.parent) this.group.parent.remove(this.group);
   }
 }
 const _v = new THREE.Vector3();
+
+// "BORDER GUARD" side stripe for the police van
+function policeLivery() {
+  return signTex('policeSide', 1024, 128, (ctx, w) => {
+    ctx.clearRect(0, 0, w, 128);
+    ctx.fillStyle = '#2e5e3a';
+    ctx.fillRect(0, 70, w, 40);
+    ctx.fillStyle = '#c9a43a';
+    ctx.fillRect(0, 112, w, 8);
+    ctx.fillStyle = '#2e5e3a';
+    ctx.font = 'bold 58px Oswald, Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('BORDER GUARD · ZOLVANIA', w / 2, 58);
+  });
+}
 
 let _blob;
 function blobTex() {
