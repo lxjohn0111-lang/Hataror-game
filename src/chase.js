@@ -76,7 +76,7 @@ export class Drive {
     v.update(dt);
     if (this.offroad) v.root.position.y += (Math.random() - 0.5) * 0.03 * Math.min(1, Math.abs(this.speed) / 6);
     // camera from the driver's seat
-    if (Input.locked) {
+    if (Input.look) {
       this.lookYaw = clamp(this.lookYaw - Input.mouseDX * 0.0022, -1.9, 1.9);
       this.lookPitch = clamp(this.lookPitch - Input.mouseDY * 0.0022, -0.7, 0.5);
     }

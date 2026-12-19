@@ -38,7 +38,7 @@ export class Player {
   }
 
   update(dt) {
-    if (!this.frozen && Input.locked) {
+    if (!this.frozen && Input.look) {
       this.yaw -= Input.mouseDX * this.sensitivity;
       this.pitch -= Input.mouseDY * this.sensitivity;
       this.pitch = clamp(this.pitch, -1.45, 1.45);

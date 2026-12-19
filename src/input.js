@@ -8,6 +8,7 @@ export const Input = {
   clicked: new Set(),
   wheel: 0,
   locked: false,
+  fallback: false, // pointer lock refused (sandboxed frames): drag to look
   canvas: null,
   enabled: true,
 
@@ -21,7 +22,7 @@ export const Input = {
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
     document.addEventListener('mousemove', (e) => {
-      if (!this.locked) return;
+      if (!this.locked && !(this.fallback && e.buttons && e.target === canvas)) return;
       this.mouseDX += e.movementX || 0;
       this.mouseDY += e.movementY || 0;
     });
@@ -31,9 +32,11 @@ export const Input = {
     });
     window.addEventListener('mouseup', (e) => this.buttons.delete(e.button));
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    window.addEventListener('wheel', (e) => { if (this.locked) this.wheel += Math.sign(e.deltaY); }, { passive: true });
+    window.addEventListener('wheel', (e) => { if (this.locked || this.fallback) this.wheel += Math.sign(e.deltaY); }, { passive: true });
+    document.addEventListener('pointerlockerror', () => this.refused());
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas;
+      if (this.locked) this.fallback = false;
       window.dispatchEvent(new CustomEvent('lockchange', { detail: this.locked }));
     });
   },
@@ -42,9 +45,16 @@ export const Input = {
     if (!this.locked && this.canvas.requestPointerLock) {
       try {
         const p = this.canvas.requestPointerLock({ unadjustedMovement: false });
-        if (p && p.catch) p.catch(() => {});
-      } catch (e) { /* ignore */ }
-    }
+        if (p && p.catch) p.catch(() => this.refused());
+      } catch (e) { this.refused(); }
+    } else if (!this.canvas.requestPointerLock) this.refused();
+  },
+  // true when the mouse can steer the view (pointer locked, or drag-to-look fallback)
+  get look() { return this.locked || this.fallback; },
+  refused() {
+    if (this.locked || this.fallback) return;
+    this.fallback = true;
+    window.dispatchEvent(new CustomEvent('lockrefused'));
   },
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); },
 

@@ -139,6 +139,13 @@ async function boot() {
       if (!Input.locked && started && !menus.anyOpen() && !game.folder.isOpen && !game.ending) menus.openPause();
     }, 60);
   });
+  window.addEventListener('lockrefused', () => {
+    UI.toast('Hold a mouse button and drag to look around', 'gold');
+  });
+  // without pointer lock, Esc opens the pause menu directly
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && Input.fallback && started && !menus.anyOpen() && !game.folder.isOpen && !game.ending) menus.openPause();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && started && !menus.anyOpen() && !game.folder.isOpen && !game.ending) menus.openPause();
   });
@@ -200,7 +207,7 @@ async function boot() {
     simulate(dt);
     const folderOpen = game.folder.isOpen;
     document.body.classList.toggle('driving', !!game.driving);
-    $('hint').classList.toggle('hidden', Input.locked || menus.anyOpen() || folderOpen || game.ending || !!window.__noHint);
+    $('hint').classList.toggle('hidden', Input.locked || (Input.fallback && started) || menus.anyOpen() || folderOpen || game.ending || !!window.__noHint);
     if (window.__camOverride) { const o = window.__camOverride; engine.camera.position.set(...o.p); engine.camera.lookAt(...o.t); }
     if (!window.__noRender) engine.render(G.time);
     Input.endFrame();
