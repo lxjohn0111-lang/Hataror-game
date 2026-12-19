@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Határőr: Border Guard</title>
+  <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="loading">
+    <div class="load-inner">
+      <div class="logo"><span class="logo-top">HATÁRŐR</span><span class="logo-bottom">BORDER GUARD</span></div>
+      <div class="load-bar"><div id="load-fill"></div></div>
+      <div id="load-text">Preparing the border post…</div>
+    </div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div id="objective"><div class="obj-title"></div><div class="obj-lines"></div></div>
+    <div id="dream">
+      <div class="dream-label"><span class="dream-icon"></span><span id="dream-name">GOLDEN COMET</span><span id="dream-pct">0%</span></div>
+      <div class="dream-bar"><div id="dream-fill"></div><div id="dream-next-mark"></div></div>
+      <div id="dream-next"></div>
+    </div>
+    <div id="stats">
+      <div id="money">Ƶ0</div>
+      <div id="rank-row"><span id="rank-badge"></span><span id="rank-name"></span></div>
+      <div class="xp-bar"><div id="xp-fill"></div></div>
+      <div id="clock"></div>
+    </div>
+    <div id="crosshair"></div>
+    <div id="prompt"></div>
+    <div id="subtitle"></div>
+    <div id="hotbar"></div>
+    <div id="toasts"></div>
+    <div id="banner"><div class="banner-main"></div><div class="banner-sub"></div></div>
+    <div id="streak"></div>
+    <div id="chase-hud" class="hidden">
+      <div class="chase-label">RUNAWAY ENGINE</div>
+      <div class="chase-bar"><div id="chase-fill"></div></div>
+      <div id="chase-dist"></div>
+    </div>
+  </div>
+
+  <div id="hint" class="hidden"><div class="hint-box"><div class="hint-title">CLICK TO START YOUR SHIFT</div><div class="hint-keys">
+    <span><b>WASD</b> move</span><span><b>MOUSE</b> look</span><span><b>E</b> interact</span><span><b>F</b> documents</span><span><b>1-5</b> tools</span><span><b>LMB</b> use tool</span><span><b>ESC</b> pause</span>
+  </div></div></div>
+
+  <div id="folder" class="modal hidden">
+    <div class="folder-wrap">
+      <div class="folder-left" id="docs-area"></div>
+      <div class="folder-right">
+        <div class="side-card" id="driver-card"><div class="side-title">DRIVER</div><img id="driver-live" alt="" /><div class="side-hint">Link the passport photo here</div></div>
+        <div class="side-card" id="calendar-card"><div class="side-title">TODAY</div><div id="calendar-date"></div></div>
+        <div class="side-card" id="vehicle-card-live"><div class="side-title">VEHICLE</div><div id="live-plate"></div><div id="live-type"></div></div>
+        <div class="side-card" id="cargo-card-live"><div class="side-title">FOUND IN VEHICLE</div><div id="found-list"></div></div>
+        <div class="side-card bulletin" id="bulletin-card"><div class="side-title">TODAY'S BULLETIN</div><div id="bulletin"></div></div>
+      </div>
+      <div class="folder-bottom">
+        <div id="link-hint">Click a field, then a matching field on another document to compare.</div>
+        <div id="findings"></div>
+        <div class="decisions">
+          <button class="btn approve" id="btn-approve">APPROVE <small>enter</small></button>
+          <button class="btn deny" id="btn-deny">DENY <small>send back</small></button>
+          <button class="btn arrest" id="btn-arrest">ARREST <small>detain</small></button>
+          <button class="btn ghost" id="btn-close">CLOSE <small>F</small></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="report" class="modal hidden"><div class="panel report-panel" id="report-body"></div></div>
+  <div id="shop" class="modal hidden"><div class="panel shop-panel" id="shop-body"></div></div>
+  <div id="pause" class="modal hidden"><div class="panel pause-panel" id="pause-body"></div></div>
+  <div id="fade"></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

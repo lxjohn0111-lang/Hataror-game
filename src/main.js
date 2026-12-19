@@ -1,0 +1,265 @@
+// Boot: CrazyGames SDK, renderer, world, systems, then straight into the first shift.
+import * as THREE from 'three';
+import { G, addCircleCollider } from './core.js';
+import { Engine } from './engine.js';
+import { buildWorld } from './environment.js';
+import { Input } from './input.js';
+import { Player } from './player.js';
+import { Character, randomLook } from './character.js';
+import { Vehicle, PAINTS, VTYPES, prebuildType } from './vehicles.js';
+import { Tools } from './tools.js';
+import { Traffic } from './traffic.js';
+import { Game } from './game.js';
+import { Events } from './events.js';
+import { Menus } from './menus.js';
+import { UI } from './ui.js';
+import { Audio } from './audio.js';
+import { SDK } from './sdk.js';
+import { TOOLS } from './data.js';
+import { clamp } from './util.js';
+
+const params = new URLSearchParams(location.search);
+const $ = (id) => document.getElementById(id);
+const setLoad = (p, t) => {
+  $('load-fill').style.width = `${Math.round(p * 100)}%`;
+  if (t) $('load-text').textContent = t;
+};
+const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(false), ms))]);
+
+function buildFloodlights(scene) {
+  const g = new THREE.Group();
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x5a5f5c, roughness: 0.6, metalness: 0.4 });
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xfff2d8, emissiveIntensity: 2.5 });
+  g.userData.spots = [];
+  for (const [x, z] of [[-12.4, -3.5], [9.4, 3.2]]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 7.2, 10), poleMat);
+    pole.position.set(x, 3.6, z);
+    pole.castShadow = true;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.42, 0.22), lampMat);
+    head.position.set(x, 7.1, z);
+    head.lookAt(0, 0, 2);
+    const spot = new THREE.SpotLight(0xfff0d8, 0, 42, 0.8, 0.55, 1.2);
+    spot.position.set(x, 7, z);
+    spot.target.position.set(x * 0.15, 0, 2);
+    g.add(pole, head, spot, spot.target);
+    g.userData.spots.push(spot);
+    addCircleCollider(x, z, 0.18, 'pole');
+  }
+  g.visible = false;
+  scene.add(g);
+  G.world.floodlights = g;
+}
+
+async function boot() {
+  setLoad(0.03, 'Contacting HQ…');
+  await withTimeout(SDK.init(), 4000);
+  SDK.loadingStart();
+  setLoad(0.06, 'Pouring concrete…');
+  await frame();
+  const engine = new Engine($('app'));
+  G.engine = engine;
+  G.scene = engine.scene;
+  G.camera = engine.camera;
+  Input.init(engine.renderer.domElement);
+  G.input = Input;
+  UI.init();
+  setLoad(0.15, 'Planting pine trees…');
+  await frame();
+  buildWorld(engine.scene);
+  buildFloodlights(engine.scene);
+  engine.setTimeOfDay(0.16, 0.3);
+  setLoad(0.42, 'Waking up the border guards…');
+  await frame();
+  const player = new Player(engine.camera);
+  G.player = player;
+
+  if (params.get('test')) return runTest(engine, player);
+
+  const tools = new Tools(engine);
+  // build every vehicle model once so the first cars arrive without hitches
+  const types = Object.keys(VTYPES);
+  for (let i = 0; i < types.length; i++) {
+    setLoad(0.45 + (i / types.length) * 0.4, `Washing the ${VTYPES[types[i]].label || types[i]}…`);
+    await frame();
+    prebuildType(types[i]);
+  }
+  setLoad(0.88, 'Brewing coffee…');
+  await frame();
+  const traffic = new Traffic();
+  const game = new Game({ engine, player, tools, traffic });
+  const events = new Events(game);
+  const menus = new Menus(game);
+  game.events = events;
+  game.menus = menus;
+  G.game = game;
+
+  // settings & audio
+  const st = game.save.settings;
+  Audio.volume = st.volume;
+  Audio.musicVol = st.music;
+  Audio.muted = SDK.muteAudio;
+  SDK.onMute = (m) => Audio.setMuted(m);
+  SDK.onPauseForAd = (on) => { Audio.duck(on); G.adPaused = on; };
+  player.sensitivity = 0.0022 * st.sens;
+  if (st.quality !== 'high') engine.setQuality(st.quality);
+  player.onStep = (run) => Audio.sfx('step', { run });
+
+  // pre-compile shaders with the scene in view
+  engine.renderer.compile(engine.scene, engine.camera);
+  game.updateHUD();
+  UI.clock(8 * 60, game.save.day);
+  setLoad(1, 'Ready');
+  SDK.loadingStop();
+  $('loading').style.opacity = 0;
+  setTimeout(() => $('loading').classList.add('hidden'), 600);
+  $('hud').classList.remove('hidden');
+
+  let started = false;
+  const start = () => {
+    Audio.resume();
+    Audio.setMuted(Audio.muted);
+    if (!started) {
+      started = true;
+      document.querySelector('#hint .hint-title').textContent = 'CLICK TO CONTINUE';
+      game.startDay();
+      game.tutorialStep('start');
+      if (game.upgradeSet.has('radio')) Audio.radio(true, 1);
+    }
+  };
+  engine.renderer.domElement.addEventListener('click', () => {
+    if (menus.anyOpen() || game.folder.isOpen) return;
+    start();
+    Input.lock();
+  });
+  window.addEventListener('lockchange', (e) => {
+    if (e.detail) return;
+    // pointer lock lost while playing (Esc) → pause menu
+    setTimeout(() => {
+      if (!Input.locked && started && !menus.anyOpen() && !game.folder.isOpen && !game.ending) menus.openPause();
+    }, 60);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && started && !menus.anyOpen() && !game.folder.isOpen && !game.ending) menus.openPause();
+  });
+
+  const cycleTool = (dir) => {
+    const owned = TOOLS.filter((t) => tools.owned.has(t.id));
+    const i = owned.findIndex((t) => t.id === (tools.pending || tools.current));
+    const n = owned[(i + dir + owned.length) % owned.length];
+    if (n) { tools.setTool(n.id); Audio.sfx('click'); }
+  };
+
+  let last = performance.now();
+  const simulate = (dt) => {
+    G.dt = dt;
+    G.time += dt;
+    if (G.windUniform) G.windUniform.value = G.time;
+    const paused = G.paused || G.adPaused || !started;
+    const folderOpen = game.folder.isOpen;
+    const evening = clamp((game.minutes - 16.5 * 60) / 90, 0, 1) || 0;
+    if (!paused) {
+      if (Input.hit('Escape') && folderOpen) game.folder.close();
+      if (!game.driving && !folderOpen) {
+        for (const t of TOOLS) {
+          if (Input.hit(`Digit${t.key}`)) {
+            if (!tools.setTool(t.id)) UI.toast(`${t.name}: order it from the supply phone`, 'bad');
+            else Audio.sfx('click');
+          }
+        }
+        if (Input.wheel) cycleTool(Input.wheel > 0 ? 1 : -1);
+      }
+      if (Input.hit('KeyF') && !game.driving) {
+        if (folderOpen) game.folder.close();
+        else if (game.active?.docsGiven) game.openFolder();
+        else UI.toast(game.active ? 'Ask the driver for documents first [E]' : 'No documents yet: call the next vehicle', 'bad');
+      }
+      player.frozen = folderOpen;
+      if (!game.driving) player.update(dt);
+      traffic.update(dt);
+      game.update(dt);
+      events.update(dt);
+      const hs = Math.hypot(player.vel.x, player.vel.z);
+      tools.update(dt, hs > 0.6 && !game.driving, Input.down('ShiftLeft'));
+      for (const c of traffic.cars) c.vehicle.setNight?.(evening);
+    } else {
+      tools.update(dt, false, false);
+    }
+    const fl = G.world.floodlights;
+    if (fl.visible) for (const s of fl.userData.spots) s.intensity = 6 + evening * 60;
+    Audio.tickAmbience(dt, evening);
+    UI.update(dt);
+  };
+  // test hook: advance the simulation without rendering
+  window.__sim = (sec, step = 1 / 30) => { for (let t = 0; t < sec; t += step) { simulate(step); Input.endFrame(); } };
+
+  const loop = (now) => {
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    simulate(dt);
+    const folderOpen = game.folder.isOpen;
+    document.body.classList.toggle('driving', !!game.driving);
+    $('hint').classList.toggle('hidden', Input.locked || menus.anyOpen() || folderOpen || game.ending || !!window.__noHint);
+    if (window.__camOverride) { const o = window.__camOverride; engine.camera.position.set(...o.p); engine.camera.lookAt(...o.t); }
+    if (!window.__noRender) engine.render(G.time);
+    Input.endFrame();
+  };
+  requestAnimationFrame(loop);
+  window.__G = G;
+  window.__start = start;
+  // first-frame hint
+  $('hint').classList.remove('hidden');
+}
+
+// ---------------------------------------------------------------------- visual test scenes
+function runTest(engine, player) {
+  if (params.get('test') === 'chars') {
+    for (let i = 0; i < 6; i++) {
+      const c = new Character(randomLook(1000 + i * 7));
+      c.group.position.set(-2 + i * 0.8, 0, -3);
+      engine.scene.add(c.group);
+      (G.testChars ||= []).push(c);
+      if (i === 4) c.setState('walk');
+    }
+    player.teleport(0.2, -0.8, 0);
+    player.pitch = -0.12;
+  }
+  if (params.get('test') === 'cars') {
+    const types = ['kometa', 'volna', 'tundra', 'bubo', 'police', 'mamut', 'kasten', 'comet'];
+    types.forEach((t, i) => {
+      const v = new Vehicle(t, { paint: PAINTS[(i * 5) % PAINTS.length], plate: 'ZV ' + (100 + i * 37), stage: 10 });
+      v.group.position.set(-14 + i * 3.6, 0, 9 + (t === 'mamut' || t === 'kasten' ? 1 : 0));
+      v.group.rotation.y = -0.5;
+      engine.scene.add(v.group);
+      (G.testVeh ||= []).push(v);
+    });
+    const sp = params.get('cam')?.split(',').map(Number) || [0, 1.7, 1];
+    const lk = params.get('look')?.split(',').map(Number);
+    player.teleport(sp[0], sp[2], lk ? Math.atan2(-(lk[0] - sp[0]), -(lk[1] - sp[2])) : Math.PI);
+    if (params.get('pitch')) player.pitch = +params.get('pitch');
+    if (params.get('open')) for (const l of G.testVeh[+params.get('open')].lids) l.target = 1;
+  }
+  $('loading').classList.add('hidden');
+  let last = performance.now();
+  const loop = (now) => {
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    G.time += dt;
+    if (G.windUniform) G.windUniform.value = G.time;
+    player.update(dt);
+    if (G.testChars) for (const c of G.testChars) { c.update(dt, engine.camera.position); if (c.state === 'walk') c.speed = 1.3; }
+    if (G.testVeh) for (const v of G.testVeh) v.update(dt);
+    if (window.__camOverride) { const o = window.__camOverride; engine.camera.position.set(...o.p); engine.camera.lookAt(...o.t); }
+    engine.render(G.time);
+    Input.endFrame();
+  };
+  requestAnimationFrame(loop);
+  window.__G = G;
+}
+
+boot().catch((e) => {
+  console.error(e);
+  $('load-text').textContent = `Something went wrong: ${e.message}`;
+});
