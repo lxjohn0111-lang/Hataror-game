@@ -53,10 +53,25 @@ function prepare(gltf) {
   return { parts, info: root.userData, textures };
 }
 
+// Hosts that cannot serve .glb files get the same bytes as base64 text (models/<name>.glb.txt).
+async function fetchModel(name) {
+  const url = `models/${name}.glb`;
+  try {
+    return await loader.loadAsync(url);
+  } catch (e) {
+    const res = await fetch(url + '.txt');
+    if (!res.ok) throw e;
+    const bin = atob((await res.text()).trim());
+    const buf = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    return loader.parseAsync(buf.buffer, '');
+  }
+}
+
 export function loadModel(name) {
   if (cache.has(name)) return Promise.resolve(cache.get(name));
   if (!pending.has(name)) {
-    pending.set(name, loader.loadAsync(`models/${name}.glb`).then((gltf) => {
+    pending.set(name, fetchModel(name).then((gltf) => {
       const m = prepare(gltf);
       cache.set(name, m);
       pending.delete(name);
