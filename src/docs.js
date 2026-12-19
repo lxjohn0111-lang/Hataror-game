@@ -82,11 +82,14 @@ export function generateCase(ctx) {
   let last = pick(rng, LAST);
   const dob = Date.UTC(1922 + Math.floor(rng() * 46), Math.floor(rng() * 12), 1 + Math.floor(rng() * 28));
   // vehicle
+  // only models that have finished building (the rest are still meshing in the background)
+  let weights = ctx.ready ? VEH_WEIGHTS.filter(([t]) => ctx.ready(t)) : VEH_WEIGHTS;
+  if (!weights.length) weights = VEH_WEIGHTS;
   let tot = 0;
-  for (const [, w] of VEH_WEIGHTS) tot += w;
-  let roll = rng() * tot, vtype = 'volna';
-  for (const [t, w] of VEH_WEIGHTS) { if ((roll -= w) < 0) { vtype = t; break; } }
-  if (day <= 1 && (vtype === 'mamut' || vtype === 'kasten') && rng() < 0.6) vtype = 'volna';
+  for (const [, w] of weights) tot += w;
+  let roll = rng() * tot, vtype = weights[0][0];
+  for (const [t, w] of weights) { if ((roll -= w) < 0) { vtype = t; break; } }
+  if (day <= 1 && (vtype === 'mamut' || vtype === 'kasten') && rng() < 0.6 && (!ctx.ready || ctx.ready('volna'))) vtype = 'volna';
   const truck = VTYPES[vtype].kind === 'truck';
   const paint = pick(rng, PAINTS);
   const plate = plateFor(rng, C.code);

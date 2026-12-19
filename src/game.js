@@ -13,7 +13,7 @@ import { CONTRABAND, CONTRABAND_BY_ID, HARMLESS, LINES, RANKS, rankFor, rulesFor
 import { mulberry32, formatMoney, clamp } from './util.js';
 import { Character, randomLook } from './character.js';
 import { guardLook } from './traffic.js';
-import { Vehicle } from './vehicles.js';
+import { Vehicle, typeReady } from './vehicles.js';
 
 export const DAY_START = 8 * 60, DAY_END = 18 * 60;
 const MIN_PER_SEC = 1.25; // 10 game hours ≈ 8 real minutes
@@ -222,7 +222,7 @@ export class Game {
     const forceSmuggler = this.save.tutorial && n === 3;
     const makeWanted = this.wanted && !this.wanted.appeared && this.minutes > this.wanted.at && this.rng() < 0.5;
     if (makeWanted) this.wanted.appeared = true;
-    const c = generateCase({ day: this.day, rng: this.rng, rules: this.rules, tools: this.tools.owned, wanted: this.wanted, makeWanted, forceClean, forceViolation, forceSmuggler, inspector: this.events?.wantInspector() });
+    const c = generateCase({ day: this.day, rng: this.rng, rules: this.rules, tools: this.tools.owned, wanted: this.wanted, makeWanted, forceClean, forceViolation, forceSmuggler, inspector: this.events?.wantInspector(), ready: typeReady });
     const car = this.traffic.spawn(c);
     car.engine = Audio.engine();
     return car;

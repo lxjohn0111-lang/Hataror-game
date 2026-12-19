@@ -1,6 +1,6 @@
 // First-person viewmodel: a smooth sculpted hand holding the active tool, hotbar UI and the UV lamp.
 import * as THREE from 'three';
-import { meshShape, hex } from './sdf.js';
+import { meshAsync, hex } from './sdf.js';
 import { G } from './core.js';
 import { TOOLS } from './data.js';
 import { damp, clamp } from './util.js';
@@ -93,8 +93,14 @@ export class Tools {
       return P.filter((p) => !(p.t === 'torus' && p.R === 0));
     };
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
-    this.handOpen = new THREE.Mesh(meshShape(handPrims(false), { cell: 0.0045, palette, ao: true, aoStep: 0.008 }), mat);
-    this.handGrip = new THREE.Mesh(meshShape(handPrims(true), { cell: 0.0045, palette, ao: true, aoStep: 0.008 }), mat);
+    // meshed in the worker pool; the geometry is swapped in when it arrives
+    const hopts = { cell: 0.0045, palette, ao: true, aoStep: 0.008 };
+    this.handOpen = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+    this.handGrip = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+    this.ready = Promise.all([
+      meshAsync(handPrims(false), hopts).then((g) => { this.handOpen.geometry = g; }),
+      meshAsync(handPrims(true), hopts).then((g) => { this.handGrip.geometry = g; }),
+    ]);
     this.hand = new THREE.Group();
     this.hand.add(this.handOpen, this.handGrip);
     this.root.add(this.hand);

@@ -1,7 +1,7 @@
 // Vehicles: smooth SDF-sculpted bodies with hollow cabins, opening lids,
 // spinning wheels, plates, lights and search spots for hidden compartments.
 import * as THREE from 'three';
-import { meshShape, hex } from './sdf.js';
+import { meshShape, meshAsync, hex } from './sdf.js';
 import { plateTex, woodTex, tarpTex, uvMarkTex, signTex } from './textures.js';
 import { rbox } from './geom.js';
 import { G } from './core.js';
@@ -52,7 +52,9 @@ function bodyPrims(S, D) {
   const { W, bot, belt, roof, zFront, zBack, zWs, zRf, zRr, zRg } = S;
   const truck = S.kind === 'truck';
   const stripeY = bot + (S.kind === 'van' ? 0.42 : 0.3);
-  const lowerMat = (x, y) => (y < bot + 0.055 ? 'trim' : !truck && Math.abs(y - stripeY) < 0.017 ? (S.police ? 'stripe' : S.chrome ? 'chrome' : 'trim') : 'paint');
+  // height bands (plain data so the job can be posted to a mesher worker)
+  const lowerMat = { base: 'paint', bands: [[-1e9, bot + 0.055, 'trim']] };
+  if (!truck) lowerMat.bands.push([stripeY - 0.017, stripeY + 0.017, S.police ? 'stripe' : S.chrome ? 'chrome' : 'trim']);
   if (!truck) {
     P.push({ t: 'box', c: [0, (bot + belt) / 2, (zFront + zBack) / 2], h: [W, (belt - bot) / 2, (zFront - zBack) / 2], r: S.kind === 'van' ? 0.16 : 0.14, mat: lowerMat, k: 0.02 });
     // sloped hood
@@ -227,17 +229,19 @@ function mats() {
 }
 
 // ---------------------------------------------------------- per-type cache
+// A type's geometry is described as mesh jobs, built synchronously or in mesher workers.
 const typeCache = new Map();
-function buildType(type) {
-  if (typeCache.has(type)) return typeCache.get(type);
+const typePending = new Map();
+function typeSpec(type) {
   const S = VTYPES[type];
   const D = derived(S);
-  const t0 = performance.now();
   const palette = { ...PALETTE };
   if (S.police) palette.paint2 = hex('#f0efe9');
-  const body = meshShape(bodyPrims(S, D), { cell: S.kind === 'truck' ? 0.04 : 0.032, palette, ao: true, aoStep: 0.05, paintMats: ['paint'], colorNoise: 0.015 });
-  const seats = meshShape(seatPrims(S, D), { cell: 0.03, palette: S.body === 'convertible' ? { ...palette, seat: hex('#e9dcc0'), seat2: hex('#c8402e') } : palette, ao: true, aoStep: 0.04 });
-  const out = { S, D, body, seats };
+  const jobs = {
+    body: [bodyPrims(S, D), { cell: S.kind === 'truck' ? 0.04 : 0.032, palette, ao: true, aoStep: 0.05, paintMats: ['paint'], colorNoise: 0.015 }],
+    seats: [seatPrims(S, D), { cell: 0.03, palette: S.body === 'convertible' ? { ...palette, seat: hex('#e9dcc0'), seat2: hex('#c8402e') } : palette, ao: true, aoStep: 0.04 }],
+  };
+  const out = { S, D };
   if (S.kind === 'truck') {
     const bz0 = S.bedBack, bz1 = S.zBack - 0.15;
     const bc = (bz0 + bz1) / 2, bl = (bz1 - bz0) / 2;
@@ -255,26 +259,48 @@ function buildType(type) {
     if (S.bed === 'tarp') {
       for (const sx of [-1, 1]) bedP.push({ t: 'box', c: [sx * S.W, bedY + 0.32, bc], h: [0.035, 0.28, bl], r: 0.02, mat: 'board', k: 0.01 });
       bedP.push({ t: 'box', c: [0, bedY + 0.32, bz1 - 0.03], h: [S.W, 0.28, 0.035], r: 0.02, mat: 'board', k: 0.01 });
-      out.bedGeo = meshShape(bedP, { cell: 0.04, palette, ao: true, aoStep: 0.06 });
+      jobs.bedGeo = [bedP, { cell: 0.04, palette, ao: true, aoStep: 0.06 }];
       const tarpP = [
         { t: 'box', c: [0, bedY + 1.0, bc], h: [S.W + 0.06, 0.95, bl + 0.02], r: 0.16, mat: 'tarp' },
         { t: 'box', sub: true, c: [0, bedY + 0.9, bc - 0.3], h: [S.W - 0.0, 0.93, bl + 0.1], r: 0.1, k: 0.01 },
       ];
-      out.tarpGeo = meshShape(tarpP, { cell: 0.045, palette, ao: true, aoStep: 0.08, colorNoise: 0.04 });
+      jobs.tarpGeo = [tarpP, { cell: 0.045, palette, ao: true, aoStep: 0.08, colorNoise: 0.04 }];
       out.tarpTopY = bedY + 1.95;
     } else {
       bedP.push({ t: 'box', c: [0, bedY + 1.0, bc], h: [S.W + 0.07, 0.95, bl + 0.02], r: 0.06, mat: 'box' });
       bedP.push({ t: 'box', sub: true, c: [0, bedY + 0.98, bc - 0.12], h: [S.W - 0.0, 0.91, bl + 0.05], r: 0.04, k: 0.01 });
-      out.bedGeo = meshShape(bedP, { cell: 0.04, palette, ao: true, aoStep: 0.07, paintMats: [] });
+      jobs.bedGeo = [bedP, { cell: 0.04, palette, ao: true, aoStep: 0.07, paintMats: [] }];
     }
   }
-  out.ms = performance.now() - t0;
+  return { out, jobs };
+}
+
+function buildType(type) {
+  if (typeCache.has(type)) return typeCache.get(type);
+  const { out, jobs } = typeSpec(type);
+  for (const k in jobs) out[k] = meshShape(...jobs[k]);
   typeCache.set(type, out);
   return out;
 }
 
-// pre-build geometry for a list of types (spread over frames by caller)
-export function prebuildType(type) { buildType(type); }
+export function typeReady(type) { return typeCache.has(type); }
+
+// Build a type's geometry in the mesher workers; resolves when it is ready.
+export function buildTypeAsync(type, prio = 0) {
+  if (typeCache.has(type)) return Promise.resolve(typeCache.get(type));
+  if (typePending.has(type)) return typePending.get(type);
+  const { out, jobs } = typeSpec(type);
+  const keys = Object.keys(jobs);
+  const p = Promise.all(keys.map((k) => meshAsync(...jobs[k], prio))).then((geos) => {
+    keys.forEach((k, i) => { out[k] = geos[i]; });
+    if (!typeCache.has(type)) typeCache.set(type, out);
+    typePending.delete(type);
+    return typeCache.get(type);
+  });
+  typePending.set(type, p);
+  return p;
+}
+
 
 // --------------------------------------------------------- shared geometries
 const GEO = {};

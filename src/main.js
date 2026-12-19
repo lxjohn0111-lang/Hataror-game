@@ -6,7 +6,7 @@ import { buildWorld } from './environment.js';
 import { Input } from './input.js';
 import { Player } from './player.js';
 import { Character, randomLook } from './character.js';
-import { Vehicle, PAINTS, VTYPES, prebuildType } from './vehicles.js';
+import { Vehicle, PAINTS, VTYPES, buildTypeAsync } from './vehicles.js';
 import { Tools } from './tools.js';
 import { Traffic } from './traffic.js';
 import { Game } from './game.js';
@@ -17,10 +17,13 @@ import { Audio } from './audio.js';
 import { SDK } from './sdk.js';
 import { TOOLS } from './data.js';
 import { clamp } from './util.js';
+import { texturesReady } from './textures.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
+const T0 = performance.now();
 const setLoad = (p, t) => {
+  if (params.has('prof')) console.log(`[load] ${Math.round(performance.now() - T0)}ms -> ${t}`);
   $('load-fill').style.width = `${Math.round(p * 100)}%`;
   if (t) $('load-text').textContent = t;
 };
@@ -64,6 +67,11 @@ async function boot() {
   Input.init(engine.renderer.domElement);
   G.input = Input;
   UI.init();
+  // vehicle models mesh in worker threads while the world is built on the main thread: the
+  // service van, the comet and one car type are needed at once, the rest follow in the background
+  const builds = {};
+  const need = ['police', 'comet', 'kometa'];
+  for (const t of need) builds[t] = buildTypeAsync(t, 1);
   setLoad(0.15, 'Planting pine trees…');
   await frame();
   buildWorld(engine.scene);
@@ -77,14 +85,12 @@ async function boot() {
   if (params.get('test')) return runTest(engine, player);
 
   const tools = new Tools(engine);
-  // build every vehicle model once so the first cars arrive without hitches
-  const types = Object.keys(VTYPES);
-  for (let i = 0; i < types.length; i++) {
-    setLoad(0.45 + (i / types.length) * 0.4, `Washing the ${VTYPES[types[i]].label || types[i]}…`);
-    await frame();
-    prebuildType(types[i]);
-  }
-  setLoad(0.88, 'Brewing coffee…');
+  for (const t of ['volna', 'tundra', 'bubo', 'mamut', 'kasten', ...Object.keys(VTYPES)]) builds[t] ||= buildTypeAsync(t, -1);
+  let done = 0;
+  const waits = [...need.map((t) => builds[t]), tools.ready, texturesReady()];
+  setLoad(0.5, 'Washing the service van…');
+  await Promise.all(waits.map((p) => p.then(() => setLoad(0.5 + (++done / waits.length) * 0.38))));
+  setLoad(0.9, 'Brewing coffee…');
   await frame();
   const traffic = new Traffic();
   const game = new Game({ engine, player, tools, traffic });
@@ -105,8 +111,11 @@ async function boot() {
   if (st.quality !== 'high') engine.setQuality(st.quality);
   player.onStep = (run) => Audio.sfx('step', { run });
 
-  // pre-compile shaders with the scene in view
-  engine.renderer.compile(engine.scene, engine.camera);
+  await texturesReady();
+  // pre-compile shaders with the scene in view (in parallel where the driver supports it)
+  setLoad(0.94, 'Brewing coffee…');
+  if (engine.renderer.compileAsync) await withTimeout(engine.renderer.compileAsync(engine.scene, engine.camera), 8000);
+  else engine.renderer.compile(engine.scene, engine.camera);
   game.updateHUD();
   UI.clock(8 * 60, game.save.day);
   setLoad(1, 'Ready');
