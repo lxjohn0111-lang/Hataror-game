@@ -7,6 +7,10 @@ import { SDK } from './sdk.js';
 import { UPGRADES, COMET_STAGES, RANKS, rankFor } from './data.js';
 import { formatMoney } from './util.js';
 import { fmtLongDate, dateOfDay } from './docs.js';
+import { ICONS } from './icons.js';
+
+const TOOL_KEY = { uv: 3, crowbar: 4, knife: 5 };
+const ITEM_ICON = { uv: 'uv', crowbar: 'crowbar', knife: 'knife', drill: 'drill', gloves: 'gloves' };
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -42,13 +46,24 @@ export class Menus {
   }
 
   // ------------------------------------------------------------------ shop
-  openShop(tab = this.shopTab, from = null) {
+  // focus: an item id to highlight (a locked tool the player just tried to pick); buying it equips
+  // it and goes straight back to work
+  openShop(tab = this.shopTab, from = null, focus = null) {
     if (this.game.driving) return;
     this.shopTab = tab;
     this.returnTo = from;
+    this.focus = focus;
     Audio.sfx('open');
     this.show('shop');
     this.renderShop();
+    if (focus) $('shop-body').querySelector(`[data-item="${focus}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  // the HUD shop button glows when there is something new the player can afford
+  refreshShopBadge() {
+    const g = this.game, s = g.save;
+    const can = UPGRADES.some((u) => !g.tools.owned.has(u.id) && !s.upgrades.includes(u.id) && s.money >= u.price);
+    $('shop-btn')?.classList.toggle('afford', can);
   }
 
   renderShop() {
@@ -64,7 +79,9 @@ export class Menus {
         const owned = g.tools.owned.has(u.id) || s.upgrades.includes(u.id);
         const afford = s.money >= u.price;
         const req = u.id === 'drill' && !g.tools.owned.has('screwdriver') ? 'Needs a screwdriver' : '';
-        body += `<div class="item ${owned ? 'owned' : ''}"><div class="nm">${esc(u.name)}</div><div class="ds">${esc(ctl(u.desc))}</div>`;
+        const icon = ITEM_ICON[u.id] ? `<svg viewBox="0 0 32 32">${ICONS[ITEM_ICON[u.id]]}</svg>` : '';
+        const key = TOOL_KEY[u.id] ? `<div class="slotkey">TOOL · KEY ${TOOL_KEY[u.id]}</div>` : '';
+        body += `<div class="item ${owned ? 'owned' : ''} ${u.id === this.focus ? 'focus' : ''}" data-item="${u.id}"><div class="it-head">${icon}<div><div class="nm">${esc(u.name)}</div>${key}</div></div><div class="ds">${esc(ctl(u.desc))}</div>`;
         if (req) body += `<div class="req">${req}</div>`;
         body += owned ? '<button class="btn ghost" disabled>OWNED</button>' : `<button class="btn ${afford ? 'primary' : ''}" data-buy="${u.id}" ${afford ? '' : 'disabled'}>BUY · ${formatMoney(u.price)}</button>`;
         body += '</div>';
@@ -114,10 +131,12 @@ export class Menus {
     const u = UPGRADES.find((x) => x.id === id);
     if (!u || s.money < u.price) return;
     g.spend(u.price);
-    if (['uv', 'crowbar', 'knife'].includes(id)) {
+    const tool = TOOL_KEY[id];
+    if (tool) {
+      // a new tool goes straight into your hand
       g.tools.owned.add(id);
-      g.tools.refreshHotbar();
-      UI.toast(`New tool: <b>${u.name}</b> — press [${{ uv: 3, crowbar: 4, knife: 5 }[id]}]`, 'gold');
+      g.tools.setTool(id, true);
+      UI.toast(`New tool: <b>${u.name}</b> — in your hand · key [${tool}]`, 'gold');
     } else {
       s.upgrades.push(id);
       g.applyUpgrades();
@@ -128,6 +147,9 @@ export class Menus {
     Audio.sfx('cash');
     SDK.happytime();
     g.persist();
+    this.refreshShopBadge();
+    // bought what they came for: back to work
+    if (tool && id === this.focus && this.returnTo !== 'report') { this.focus = null; this.closeAll(true); return; }
     this.renderShop();
   }
 
@@ -255,8 +277,8 @@ export class Menus {
     h += `<div class="setting"><span>Look sensitivity</span><input type="range" min="0.3" max="2.5" step="0.05" value="${st.sens}" data-set="sens"></div>`;
     h += `<div class="setting"><span>Graphics</span><div class="opts">${['low', 'medium', 'high'].map((x) => `<span class="opt ${x === q ? 'on' : ''}" data-q="${x}">${x.toUpperCase()}</span>`).join('')}</div></div>`;
     h += Input.touch
-      ? '<div class="controls-list"><div><b>Left stick</b> walk · push far to run</div><div><b>Drag right side</b> look</div><div><b>E</b> interact · hold to use tool</div><div><b>F</b> open documents</div><div><b>Tap a tool</b> switch tool</div><div><b>II</b> pause</div><div>In the folder: tap a field, then the matching field to compare</div></div>'
-      : '<div class="controls-list"><div><b>WASD</b> walk · <b>Shift</b> run</div><div><b>Mouse</b> look</div><div><b>E</b> interact / talk</div><div><b>F</b> open documents</div><div><b>1–5 / wheel</b> switch tool</div><div><b>Hold LMB</b> use tool</div><div><b>Esc</b> pause</div><div>In the folder: click a field, then the matching field to compare</div></div>';
+      ? '<div class="controls-list"><div><b>Left stick</b> walk · push far to run</div><div><b>Drag right side</b> look</div><div><b>E</b> interact · hold to use tool</div><div><b>F</b> open documents</div><div><b>Tap a tool</b> switch tool</div><div><b>SHOP</b> buy tools</div><div><b>II</b> pause</div><div>In the folder: tap a field, then the matching field to compare</div></div>'
+      : '<div class="controls-list"><div><b>WASD</b> walk · <b>Shift</b> run</div><div><b>Mouse</b> look</div><div><b>E</b> interact / talk</div><div><b>F</b> open documents</div><div><b>1–5 / wheel</b> switch tool</div><div><b>B</b> shop</div><div><b>Hold LMB</b> use tool</div><div><b>Esc</b> pause</div><div>In the folder: click a field, then the matching field to compare</div></div>';
     h += '<div class="report-actions"><button class="btn primary" data-act="resume">RESUME</button><button class="btn ghost" data-act="reset">RESET PROGRESS</button></div>';
     const el = $('pause-body');
     el.innerHTML = h;

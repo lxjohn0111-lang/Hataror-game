@@ -11,7 +11,7 @@ export class Player {
     this.camera = camera;
     this.pos = new THREE.Vector3(2.4, 0, -1.2);
     this.vel = new THREE.Vector3();
-    this.yaw = 0.62; // looking toward the incoming lane
+    this.yaw = 0.45; // looking toward the incoming lane, the call button and the shop
     this.pitch = -0.08;
     this.smoothYaw = this.yaw;
     this.smoothPitch = this.pitch;

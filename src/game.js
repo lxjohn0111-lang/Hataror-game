@@ -72,24 +72,25 @@ export class Game {
       prompt: () => {
         if (!this.running) return null;
         const f = this.traffic.front();
+        if (f && !f.called && !this.active) return { key: 'E', text: 'Call next vehicle' };
+        if (this.save.autoCall) return { text: 'Vehicles now pull up on their own', warn: true };
         if (!f) return { text: 'No vehicles waiting', warn: true };
         if (f.called) return { text: 'Vehicle on its way', warn: true };
-        return { key: 'E', text: 'Call next vehicle' };
+        return { text: 'Finish the current vehicle first', warn: true };
       },
       use: () => this.callNext(),
     });
-    // shop phone on the booth
-    const phone = new THREE.Group();
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.32, 0.1), new THREE.MeshStandardMaterial({ color: 0x8a2a22, roughness: 0.5 }));
-    const recv = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.18, 4, 8), new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.4 }));
-    recv.position.set(-0.13, 0, 0.03);
-    phone.add(box, recv);
-    const bp = W.booth.position;
-    phone.position.set(bp.x - 1.02, 1.35, bp.z + 1.35);
-    phone.rotation.y = -Math.PI / 2;
-    G.scene.add(phone);
-    this.phone = phone;
-    addInteractable({ object: phone, range: 2.4, prompt: () => ({ key: 'E', text: 'Supply phone (Shop)' }), use: () => this.menus?.openShop('tools') });
+    // the supply shop stall (see environment.js), with a shopkeeper behind the counter
+    const shop = W.shop;
+    addInteractable({ object: shop.group, range: 3.2, prompt: () => ({ key: 'E', text: 'Shop: tools & upgrades' }), use: () => this.menus?.openShop('tools') });
+    const kl = randomLook(31337, { female: true, old: true, glasses: true, hat: 'scarf' });
+    kl.model = 'babushka';
+    this.keeper = new Character(kl);
+    this.keeper.group.position.copy(shop.keeperSpot);
+    this.keeper.group.rotation.y = shop.ry;
+    this.keeper.lookTarget = false;
+    this.keeper.update(0, G.camera.position); // posed before the shift starts
+    G.scene.add(this.keeper.group);
     // golden comet in the carport
     const cp = W.carport;
     this.comet = new Vehicle('comet', { paint: { name: 'Gold', hex: '#d9a838' }, plate: 'COMET', stage: this.save.comet });
@@ -131,7 +132,6 @@ export class Game {
     this.rules = rulesForDay(s.day);
     this.minutes = DAY_START;
     this.ds = { processed: 0, correct: 0, wrong: 0, seized: 0, seizedValue: 0, earned: 0, fines: 0, arrests: 0, caughtDocs: 0, streak: 0, bestStreak: 0, hiddenFound: 0, bribes: 0, bribeCash: 0, objBonus: 0, chases: 0, log: [] };
-    this.spawnT = 0.5;
     this.ending = false;
     this.running = true;
     this.clearEvidence();
@@ -154,6 +154,11 @@ export class Game {
     }
     // events
     this.events?.planDay(s.day, this.rng);
+    // two cars are already waiting in line when the shift starts
+    this.spawnCar({ atLine: true });
+    this.spawnCar({ atLine: true });
+    this.spawnT = 6;
+    this.autoT = 2.5;
     this.drawNoticeBoard();
     this.updateHUD();
     UI.banner(`DAY ${s.day}`, s.day === 1 ? 'Welcome to Border Post 7, Cadet!' : this.dayIntro());
@@ -196,28 +201,37 @@ export class Game {
   nextDay() {
     this.menus.closeAll();
     UI.fade(true);
-    this.player.teleport(2.4, -1.2, 0.62);
+    this.player.teleport(2.4, -1.2, 0.45);
     setTimeout(() => { UI.fade(false); this.startDay(); }, 500);
   }
 
   // ------------------------------------------------------------------ traffic
-  callNext() {
+  // auto: called by the automatic flow (after the player's first call), not the button
+  callNext(auto = false) {
     const f = this.traffic.front();
     if (!f || f.called || this.active) {
-      if (this.active) UI.toast('Finish the current vehicle first', 'bad');
+      if (this.active && !auto) UI.toast('Finish the current vehicle first', 'bad');
       return;
     }
     f.called = true;
-    Audio.sfx('button');
     const s = G.world.callButton.screen;
     s.material.color.setHex(0x30ff60);
     setTimeout(() => s.material.color.setHex(0xff3020), 1500);
-    G.world.callButton.button.position.z = -0.1;
-    setTimeout(() => (G.world.callButton.button.position.z = -0.12), 200);
+    if (!auto) {
+      Audio.sfx('button');
+      G.world.callButton.button.position.z = -0.1;
+      setTimeout(() => (G.world.callButton.button.position.z = -0.12), 200);
+      // one call is enough: from now on every next vehicle pulls up by itself
+      if (!this.save.autoCall) {
+        this.save.autoCall = true;
+        this.persist();
+        setTimeout(() => UI.toast('From now on, vehicles pull up <b>automatically</b>', 'gold'), 900);
+      }
+    }
     this.tutorialStep('called');
   }
 
-  spawnCar() {
+  spawnCar(opts) {
     const n = this.ds.spawned = (this.ds.spawned || 0) + 1;
     const forceClean = this.save.tutorial && n === 1;
     const forceViolation = this.save.tutorial && n === 2;
@@ -225,7 +239,7 @@ export class Game {
     const makeWanted = !this.save.tutorial && this.wanted && !this.wanted.appeared && this.minutes > this.wanted.at && this.rng() < 0.5;
     if (makeWanted) this.wanted.appeared = true;
     const c = generateCase({ day: this.day, rng: this.rng, rules: this.rules, tools: this.tools.owned, wanted: this.wanted, makeWanted, forceClean, forceViolation, forceSmuggler, inspector: this.events?.wantInspector(), ready: typeReady });
-    const car = this.traffic.spawn(c);
+    const car = this.traffic.spawn(c, opts);
     car.engine = Audio.engine();
     return car;
   }
@@ -244,10 +258,16 @@ export class Game {
     const q = this.traffic.queue().filter((c) => !c.arrived);
     if (this.spawnT <= 0 && q.length < 3 && this.minutes < DAY_END - 25) {
       this.spawnCar();
-      this.spawnT = 8 + this.rng() * 10;
+      // keep at least one car in line, so the next one is never far away
+      this.spawnT = q.length < 1 ? 3 + this.rng() * 3 : 8 + this.rng() * 10;
     }
-    // auto-call the first car of the day on the tutorial
+    if (q.length === 0) this.spawnT = Math.min(this.spawnT, 1);
+    // after the player's first call, each next car pulls up by itself shortly after the last one leaves
     const front = this.traffic.front();
+    if (this.save.autoCall && front && !front.called && !this.active && !this.driving && !this.events?.busy() && this.minutes < DAY_END) {
+      this.autoT = (this.autoT ?? 1.2) - dt;
+      if (this.autoT <= 0) { this.autoT = null; this.callNext(true); }
+    } else if (!front || front.called) this.autoT = null;
     if (front && !front.called && !this.active) {
       front.waitT = (front.waitT || 0) + dt;
       if (front.waitT > 3 && front.d > front.target - 0.5 && Math.random() < dt * 0.2) Audio.sfx('honk', { pitch: 0.9 + Math.random() * 0.3 });
@@ -301,6 +321,7 @@ export class Game {
     }
     this.updateHold(dt);
     this.updateWalkers(dt);
+    this.updateShop(dt);
     this.van.update(dt);
     this.comet.update(dt);
     // clock / end of day
@@ -470,7 +491,7 @@ export class Game {
     }
     if (tool === 'uv' && G.uvLamp.on) return { text: s.label, warn: false };
     const need = s.tool;
-    if (!this.tools.owned.has(need)) return { text: `${s.label} — needs ${toolName(need)} (Shop)`, warn: true };
+    if (!this.tools.owned.has(need)) return { text: `${s.label} — needs ${toolName(need)} (Shop · ${Input.touch ? 'SHOP button' : 'B'})`, warn: true };
     if (tool !== need) return { text: `${s.label} — select ${toolName(need)} [${toolKey(need)}]`, warn: true };
     void v;
     return { key: 'Hold LMB', text: s.verb };
@@ -828,6 +849,23 @@ export class Game {
     }
   }
 
+  // shopkeeper idles and watches the player; the pin over the stall keeps a steady size on screen
+  updateShop(dt) {
+    const shop = G.world.shop, cam = G.camera.position;
+    const d = cam.distanceTo(shop.top);
+    if (this.keeper) {
+      this.keeper.lookTarget = d < 9 ? null : false;
+      this.keeper.update(dt, cam);
+    }
+    const pin = shop.pin;
+    pin.visible = !this.driving;
+    const k = Math.max(0.55, d * 0.085);
+    pin.scale.set(k * 0.8, k, 1);
+    pin.position.copy(shop.top);
+    pin.position.y += Math.abs(Math.sin(G.time * 2.6)) * 0.12 * k;
+    pin.material.opacity = clamp((d - 7.5) / 3, 0, 1); // up close the sign itself says it
+  }
+
   cleanupActive() {
     if (this.active) { this.removeCarInteractions(this.active); this.active = null; }
     for (const it of this.items) { removeInteractable(it.inter); G.scene.remove(it.obj); G.scene.remove(it.spark); }
@@ -878,6 +916,7 @@ export class Game {
     if (this.ds) { if (v > 0) this.ds.earned += v; else this.ds.fines -= v; }
     if (v > 0) this.save.stats.earned += v;
     UI.money(this.save.money, v);
+    this.menus?.refreshShopBadge();
     if (label && !silent) UI.toast(`${v > 0 ? '+' : '−'}${formatMoney(Math.abs(v))} · ${label}`, cls || (v > 0 ? 'good' : 'bad'));
     UI.dream(this.save.comet, this.save.money);
   }
@@ -888,6 +927,7 @@ export class Game {
     this.save.stats.spent = (this.save.stats.spent || 0) + v;
     UI.money(this.save.money, -v);
     UI.dream(this.save.comet, this.save.money);
+    this.menus?.refreshShopBadge();
   }
 
   addXP(n) {
@@ -933,6 +973,7 @@ export class Game {
 
   updateHUD() {
     UI.money(this.save.money);
+    this.menus?.refreshShopBadge();
     UI.rank(this.save.xp, rankFor(this.save.xp));
     UI.dream(this.save.comet, this.save.money);
     UI.streak(this.ds?.streak || 0);
@@ -952,13 +993,13 @@ export class Game {
     if (ev === 'seized' && T.step === 'take' && !this.items.some((it) => it.car === this.active)) T.step = this.active?.docsGiven ? 'folder' : 'ask';
     if (ev === 'docs' && T.step === 'ask') T.step = 'folder';
     if (ev === 'folder' && T.step === 'folder') T.step = 'compare';
-    if (ev === 'decided') T.step = this.ds.processed >= 3 ? 'free' : 'call';
+    if (ev === 'decided') T.step = this.ds.processed >= 3 ? 'free' : this.save.autoCall ? 'wait' : 'call';
     if (T.step !== before) this.guide?.pop();
     if (T.step === 'free') {
       this.save.tutorial = false;
       this.tut = null;
       this.guide?.set(null);
-      UI.banner('TRAINING COMPLETE', '');
+      UI.banner('TRAINING COMPLETE', `New tools wait at the SHOP — ${Input.touch ? 'tap SHOP' : 'press B'}`);
       Audio.sfx('levelup');
     }
     this.updateObjectivesHUD();
@@ -977,8 +1018,12 @@ export class Game {
       const c = car.case;
       const area = this.folder.el;
       const found = this.folder.findings;
-      // smuggler: search first (close the folder), then arrest
-      if (c.smuggler) return { ui: document.getElementById(car.found.some((f) => f.contraband) ? 'btn-arrest' : 'btn-close') };
+      // smuggler: once the goods are found, arrest. Before that the papers are fine, so the only way
+      // on is to close the folder and search the car (outside, the arrows then lead to the trunk).
+      if (c.smuggler) {
+        if (car.found.some((f) => f.contraband)) return { ui: document.getElementById('btn-arrest') };
+        return { ui: document.getElementById('btn-close'), uiLabel: key('F', 'SEARCH CAR') };
+      }
       if (c.violations.length) {
         if (found.some((f) => f.ok === false)) return { ui: document.getElementById('btn-deny') };
         if (this.folder.sel?.k === 'expiry') return { ui: area.querySelector('#calendar-date .lf'), uiLabel: key('2') };
@@ -988,10 +1033,17 @@ export class Game {
       if (this.folder.sel?.k === 'photo') return { ui: document.getElementById('driver-card'), uiLabel: key('2') };
       return { ui: area.querySelector('.doc .photo.field'), uiLabel: key('1') };
     }
+    // a smuggler's goods must be found before anything else, whatever was done first
+    if (car && !car.decided && car.case.smuggler && !car.found.some((f) => f.contraband)) {
+      const it = this.items.find((x) => x.car === car);
+      if (it) return { world: wp(it.obj), label: key('E', 'TAKE'), ring: false };
+      const s = v.spots.find((x) => x.kind === 'lid' && x.lid === v.cargoLid);
+      if (s && s.contents.length && !v.isLidOpen(v.cargoLid)) return { world: v.root.localToWorld(s.hit.position.clone()), label: key('E', 'OPEN'), ring: false };
+    }
     switch (T.step) {
       case 'call': return { world: wp(G.world.callButton.button), label: key('E', 'CALL') };
       case 'wait': {
-        const f = this.traffic.front();
+        const f = this.traffic.queue().find((c) => !c.decided);
         if (!f) return null;
         return { world: wp(f.vehicle.root).add(new THREE.Vector3(0, 2.3, 0)), label: '<span class="gi">⏳</span>', trail: false, ring: false };
       }

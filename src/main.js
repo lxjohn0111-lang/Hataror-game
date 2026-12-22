@@ -159,7 +159,7 @@ async function boot() {
   // touch layout: the overlay starts the shift on the first tap and owns the pause button
   const touchHint = () => {
     document.querySelector('#hint .hint-title').textContent = started ? 'TAP TO CONTINUE' : 'TAP TO START YOUR SHIFT';
-    document.querySelector('#hint .hint-keys').innerHTML = '<span><b>LEFT STICK</b> move</span><span><b>DRAG</b> look</span><span><b>E</b> interact · hold to use</span><span><b>F</b> documents</span><span><b>TAP A TOOL</b> switch</span>';
+    document.querySelector('#hint .hint-keys').innerHTML = '<span><b>LEFT STICK</b> move</span><span><b>DRAG</b> look</span><span><b>E</b> interact · hold to use</span><span><b>F</b> documents</span><span><b>TAP A TOOL</b> switch</span><span><b>SHOP</b> buy tools</span>';
   };
   Touch.init({
     onTap: () => { if (!menus.anyOpen() && !game.folder.isOpen) start(); },
@@ -167,11 +167,18 @@ async function boot() {
     isStarted: () => started,
     onEnable: touchHint,
   });
-  tools.onSlot = (id) => {
+  // a tool you don't own yet opens the shop right at it: one click to buy, and it's in your hand
+  const pickTool = (id) => {
     if (game.driving || game.folder.isOpen) return;
-    if (!tools.setTool(id)) UI.toast(`${TOOLS.find((t) => t.id === id).name}: order it from the supply phone`, 'bad');
-    else Audio.sfx('click');
+    if (tools.setTool(id)) { Audio.sfx('click'); return; }
+    if (started && !game.ending) menus.openShop('tools', null, id);
   };
+  tools.onSlot = pickTool;
+  const openShop = () => {
+    if (!started || game.driving || game.folder.isOpen || game.ending || menus.anyOpen()) return;
+    menus.openShop('tools');
+  };
+  $('shop-btn').addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); openShop(); });
   window.addEventListener('lockchange', (e) => {
     if (e.detail) return;
     // pointer lock lost while playing (Esc) → pause menu
@@ -208,12 +215,8 @@ async function boot() {
     if (!paused) {
       if (Input.hit('Escape') && folderOpen) game.folder.close();
       if (!game.driving && !folderOpen) {
-        for (const t of TOOLS) {
-          if (Input.hit(`Digit${t.key}`)) {
-            if (!tools.setTool(t.id)) UI.toast(`${t.name}: order it from the supply phone`, 'bad');
-            else Audio.sfx('click');
-          }
-        }
+        for (const t of TOOLS) if (Input.hit(`Digit${t.key}`)) pickTool(t.id);
+        if (Input.hit('KeyB')) openShop();
         if (Input.wheel) cycleTool(Input.wheel > 0 ? 1 : -1);
       }
       if (Input.hit('KeyF') && !game.driving) {

@@ -6,6 +6,7 @@ import { Character, randomLook } from './character.js';
 import { clamp, damp } from './util.js';
 
 const _p = new THREE.Vector3(), _t = new THREE.Vector3();
+const WAIT_GAP = 13; // how far before the stop the first car waits until it is called
 
 export class Path {
   constructor(curve) {
@@ -157,12 +158,19 @@ export class Traffic {
     return this.inPath.length - car.vehicle.windowPoint.z;
   }
 
-  spawn(c) {
+  // atLine: the car is already standing in line (start of a shift): at the waiting line, or right
+  // behind the last car. An empty road spawns the car closer, so nobody waits long for the next one.
+  spawn(c, { atLine = false } = {}) {
     const q = this.queue();
     const last = q[q.length - 1];
-    let start = Math.max(0, this.inPath.length - 160);
+    let start = Math.max(0, this.inPath.length - (last ? 160 : 95));
     if (last) start = Math.min(start, last.d + last.vehicle.back - 30);
     const car = new TrafficCar(c, { startD: start, speed: 8 });
+    if (atLine) {
+      car.d = last ? last.d + last.vehicle.back - 2.6 - car.vehicle.front : this.stopDistFor(car) - WAIT_GAP;
+      car.speed = 0;
+      car.place(0);
+    }
     this.cars.push(car);
     this.retarget();
     return car;
@@ -172,7 +180,7 @@ export class Traffic {
     const q = this.queue();
     let ahead = null;
     for (const car of q) {
-      if (!ahead) car.target = car.called ? this.stopDistFor(car) : this.stopDistFor(car) - 13;
+      if (!ahead) car.target = car.called ? this.stopDistFor(car) : this.stopDistFor(car) - WAIT_GAP;
       else car.target = Math.min(this.stopDistFor(car), ahead.target + ahead.vehicle.back - 2.6 - car.vehicle.front);
       ahead = car;
     }

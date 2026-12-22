@@ -170,7 +170,7 @@ export function generateCase(ctx) {
   // --- smuggling
   let pSmug = Math.min(0.5, 0.28 + day * 0.025);
   if (ctx.forceSmuggler) pSmug = 1;
-  if (ctx.forceClean) pSmug = 0;
+  if (ctx.forceClean || ctx.forceViolation) pSmug = 0; // training cars teach one thing each
   if (c.wanted) pSmug = 0.6;
   if (rng() < pSmug) {
     c.smuggler = true;

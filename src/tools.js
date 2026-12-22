@@ -2,16 +2,9 @@
 import * as THREE from 'three';
 import { meshAsync, hex } from './sdf.js';
 import { G } from './core.js';
-import { TOOLS } from './data.js';
+import { TOOLS, UPGRADES } from './data.js';
 import { damp, clamp } from './util.js';
-
-const ICONS = {
-  hand: '<path d="M9 20v-8.5a1.5 1.5 0 013 0V17M12 16V9a1.5 1.5 0 013 0v7M15 16V8.5a1.5 1.5 0 013 0V16M18 16.5V10a1.5 1.5 0 013 0v8c0 4-3 7-7 7h-1c-2.5 0-4-1-5.5-3L5 18.5a1.6 1.6 0 012.3-2.2L9 18"/>',
-  screwdriver: '<path d="M6 26l9-9M15 17l2 2M17 19l9-9-2-2-9 9"/><path d="M24 8l3-3"/>',
-  uv: '<path d="M6 12h10l6-4v16l-6-4H6z"/><path d="M25 10l3-2M25 16h4M25 22l3 2"/>',
-  crowbar: '<path d="M8 26L24 10c2-2 4-1 4 1"/><path d="M8 26l-3-2"/>',
-  knife: '<path d="M5 22l12-12 4 4-12 12z"/><path d="M17 10l6-5 4 4-6 5"/>',
-};
+import { ICONS } from './icons.js';
 
 export class Tools {
   constructor(engine) {
@@ -186,7 +179,8 @@ export class Tools {
     for (const t of TOOLS) {
       const d = document.createElement('div');
       d.className = 'slot';
-      d.innerHTML = `<span class="k">${t.key}</span><svg viewBox="0 0 32 32">${ICONS[t.id]}</svg><span class="nm">${t.name}</span>`;
+      const price = UPGRADES.find((u) => u.id === t.id)?.price;
+      d.innerHTML = `<span class="k">${t.key}</span><svg viewBox="0 0 32 32">${ICONS[t.id]}</svg><span class="nm">${t.name}</span>${price ? `<span class="price">Ƶ${price}</span>` : ''}`;
       // touch layout: tap a slot to switch tools
       d.addEventListener('pointerdown', (e) => { if (G.input?.touch) { e.stopPropagation(); this.onSlot?.(t.id); } });
       bar.appendChild(d);

@@ -8,7 +8,7 @@ The setting, characters, documents, vehicles and art are all original. The vehic
 
 ## Play loop
 
-- **Shift (≈8 min):** press the red CALL button, talk to the driver at the window, then inspect the documents in the folder (**F**). To compare two things, click a field and then its matching field, for example: photo ↔ driver, expiry ↔ today, plate ↔ vehicle.
+- **Shift (≈8 min):** the shift opens with cars already waiting in line. Press the red CALL button once; from then on each next car pulls up by itself when the last one leaves. Talk to the driver at the window, then inspect the documents in the folder (**F**). To compare two things, click a field and then its matching field, for example: photo ↔ driver, expiry ↔ today, plate ↔ vehicle.
 - **Search:** open trunks, hatches, tarps and gloveboxes. Unscrew panels, pry crates, cut seats and roof linings, and shine the UV lamp on tampered parts. Seize what you find for cash.
 - **Decide:** APPROVE, DENY or ARREST. Correct calls pay out and build a streak. Mistakes cost money.
 - **Each day:** new rules, three objectives, a wanted poster, and random events:
@@ -20,7 +20,7 @@ The setting, characters, documents, vehicles and art are all original. The vehic
   - runaway drivers you chase in the patrol van
 - **Progress:**
   - ranks from Cadet to General, each with a higher wage
-  - tools and upgrades from the supply phone (UV lamp, crowbar, knife, power screwdriver, Paprika the sniffer dog, spike strip, van turbo, weight scanner…)
+  - tools and upgrades from the shop stall beside the lane, marked by a lit sign and a floating pin, or from anywhere with **B** / the SHOP button (UV lamp, crowbar, knife, power screwdriver, Paprika the sniffer dog, spike strip, van turbo, weight scanner…). Picking a tool you don't own yet opens the shop right at it: one click buys it and puts it in your hand.
   - 10 Golden Comet restoration stages, always shown at the top of the HUD
   - a joyride once the Comet is fully restored
 
@@ -34,10 +34,11 @@ The setting, characters, documents, vehicles and art are all original. The vehic
 | Hold LMB (or E) | use the current tool |
 | 1–5, wheel | switch tool |
 | F | documents folder |
+| B | shop |
 | Esc | pause / settings |
 | In vehicles | W/S drive, A/D steer, Space handbrake, E to park |
 
-On touch screens: a floating stick on the left half moves you (push it all the way to run, or to drive), dragging on the right half looks around, **E** interacts (hold it to use a tool or shine the UV lamp), **F** opens the documents, tap a tool in the hotbar to switch, and **II** pauses. Documents are dragged and compared by tapping. The game asks to be played in landscape.
+On touch screens: a floating stick on the left half moves you (push it all the way to run, or to drive), dragging on the right half looks around, **E** interacts (hold it to use a tool or shine the UV lamp), **F** opens the documents, tap a tool in the hotbar to switch (a locked one opens the shop), **SHOP** under the clock opens the shop, and **II** pauses. Documents are dragged and compared by tapping. The game asks to be played in landscape.
 
 ## Development
 

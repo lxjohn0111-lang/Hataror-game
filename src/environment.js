@@ -4,6 +4,8 @@ import { G, addBoxCollider, addCircleCollider } from './core.js';
 import { Batcher, worldUV, rbox, ribbon, cable, colorGeo, mergeGeometries } from './geom.js';
 import * as T from './textures.js';
 import { mulberry32, fbm2, smoothstep } from './util.js';
+import { ICONS } from './icons.js';
+import { UPGRADES } from './data.js';
 
 export const mats = {};
 function initMats() {
@@ -864,6 +866,112 @@ function buildProps(root, b) {
   for (let i = 0; i < 18; i++) b.add(litter, mats.paper, M(-12 + rng() * 26, 0.04, -8 + rng() * 18, rng() * 6), { castShadow: false });
 }
 
+// The supply shop: a striped-awning stall beside the lane, in view from where the player starts,
+// with a lit sign and the tools for sale on a pegboard. A floating pin marks it from anywhere.
+const SHOP_POS = { x: 4.3, z: -8.0, ry: -0.25 }; // front (+z local) faces the booth
+function iconPath(ctx, name, x, y, s, color, width) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 32, s / 32);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width * 32 / s;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const m of ICONS[name].matchAll(/d="([^"]+)"/g)) ctx.stroke(new Path2D(m[1]));
+  ctx.restore();
+}
+function buildShop(root) {
+  const g = new THREE.Group();
+  g.position.set(SHOP_POS.x, 0, SHOP_POS.z);
+  g.rotation.y = SHOP_POS.ry;
+  root.add(g);
+  g.updateMatrixWorld(true);
+  const bb = new Batcher();
+  const W = 2.6, D = 1.6, H = 2.45;
+  box(bb, W + 0.2, 0.12, D + 0.2, mats.concrete, 0, 0.06, 0);
+  // walls: green planks, open above the counter
+  box(bb, W, H, 0.08, mats.woodGreen, 0, 0.12 + H / 2, -D / 2 + 0.04);
+  for (const sx of [-1, 1]) box(bb, 0.08, H, D, mats.woodGreen, sx * (W / 2 - 0.04), 0.12 + H / 2, 0);
+  box(bb, W, 0.96, 0.08, mats.woodGreen, 0, 0.12 + 0.48, D / 2 - 0.04);
+  box(bb, W, 0.26, 0.08, mats.woodGreen, 0, 0.12 + H - 0.13, D / 2 - 0.04);
+  for (const sx of [-1, 1]) box(bb, 0.1, H, 0.1, mats.woodDark, sx * (W / 2 - 0.04), 0.12 + H / 2, D / 2 - 0.04);
+  // counter, shelf and goods
+  box(bb, W + 0.16, 0.06, 0.46, mats.wood, 0, 1.11, D / 2 + 0.02);
+  box(bb, W - 0.3, 0.04, 0.32, mats.wood, 0, 1.0, -D / 2 + 0.26);
+  const goods = [[-0.95, 0.22, 0.18, mats.red], [-0.68, 0.16, 0.24, mats.blueMetal], [-0.4, 0.26, 0.16, mats.yellow], [0.42, 0.2, 0.2, mats.greenMetal], [0.7, 0.14, 0.26, mats.red], [0.98, 0.24, 0.18, mats.whiteMetal]];
+  for (const [x, h, w, m] of goods) box(bb, w, h, 0.2, m, x, 1.02 + h / 2, -D / 2 + 0.26);
+  box(bb, 0.28, 0.13, 0.24, mats.greyMetal, 0.8, 1.2, D / 2 - 0.02); // till
+  box(bb, 0.22, 0.1, 0.03, mats.dark, 0.8, 1.33, D / 2 - 0.1);
+  // roof
+  box(bb, W + 0.5, 0.14, D + 0.6, mats.greenMetal, 0, 0.12 + H + 0.07, 0.1);
+  bb.add(worldUV(new THREE.BoxGeometry(W + 0.44, 0.06, D + 0.54), 1.2), mats.corrugatedRust, M(0, 0.12 + H + 0.17, 0.1));
+  bb.build(g);
+  // striped awning over the counter, with a valance
+  const stripes = new THREE.MeshStandardMaterial({ map: T.stripesTex('#f2efe6', '#2f7d4a', 10, 'shopawning', false), roughness: 0.8, side: THREE.DoubleSide });
+  const aw = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, 0.03, 0.85), stripes);
+  aw.position.set(0, 2.3, D / 2 + 0.36);
+  aw.rotation.x = 0.48;
+  const val = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, 0.16, 0.02), stripes);
+  val.position.set(0, 2.03, D / 2 + 0.74);
+  g.add(aw, val);
+  // lit sign on the roof
+  const signTex = T.signTex('shopsign', 1024, 320, (ctx, w, h) => {
+    ctx.fillStyle = '#173a26'; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#ffc94a'; ctx.lineWidth = 12; ctx.strokeRect(12, 12, w - 24, h - 24);
+    ctx.fillStyle = '#ffc94a'; ctx.beginPath(); ctx.arc(170, h / 2, 108, 0, 7); ctx.fill();
+    iconPath(ctx, 'bag', 98, h / 2 - 72, 144, '#173a26', 13);
+    ctx.fillStyle = '#fff6dc'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.font = '700 168px Oswald, Arial Narrow, Arial';
+    ctx.fillText('SHOP', 318, 190);
+    ctx.fillStyle = '#ffc94a'; ctx.font = '600 52px Oswald, Arial Narrow, Arial';
+    ctx.fillText('TOOLS · UPGRADES', 322, 262);
+  });
+  const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissiveMap: signTex, emissive: 0xffffff, emissiveIntensity: 0.45, roughness: 0.6 });
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.75), signMat);
+  sign.position.set(0, 3.12, D / 2 + 0.13);
+  g.add(sign);
+  const sb = new Batcher();
+  sb.add(new THREE.BoxGeometry(2.5, 0.85, 0.06), mats.greyMetal, M(0, 3.12, D / 2 + 0.09));
+  for (const sx of [-1, 1]) sb.add(new THREE.BoxGeometry(0.07, 0.5, 0.07), mats.greyMetal, M(sx * 0.95, 2.6, D / 2 + 0.09));
+  sb.build(g);
+  // pegboard with the tools on sale
+  const pegTex = T.signTex('shoppeg', 512, 224, (ctx, w, h) => {
+    ctx.fillStyle = '#b89668'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(60,40,20,.45)';
+    for (let y = 12; y < h; y += 22) for (let x = 12; x < w; x += 22) { ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.fill(); }
+    const row = ['knife', 'crowbar', 'uv', 'drill', 'gloves'];
+    row.forEach((n, i) => iconPath(ctx, n, 18 + i * 98, 54, 88, '#2a2622', 4.5));
+    ctx.font = '600 22px Oswald, Arial'; ctx.textAlign = 'center';
+    row.forEach((n, i) => {
+      ctx.fillStyle = '#7a1f18'; ctx.fillRect(28 + i * 98, 170, 68, 28);
+      ctx.fillStyle = '#fff4dc'; ctx.fillText(`Ƶ${UPGRADES.find((u) => u.id === n)?.price ?? ''}`, 62 + i * 98, 192);
+    });
+  });
+  const peg = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.96), new THREE.MeshStandardMaterial({ map: pegTex, roughness: 0.85 }));
+  peg.position.set(0, 1.72, -D / 2 + 0.09);
+  g.add(peg);
+  addBoxCollider(SHOP_POS.x, SHOP_POS.z, W / 2 + 0.12, D / 2 + 0.12, SHOP_POS.ry);
+  // floating pin over the stall, drawn on top of everything
+  const pinTex = T.signTex('shoppin', 256, 320, (ctx, w) => {
+    const cx = w / 2, cy = 118, r = 104;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, Math.PI * 0.8, Math.PI * 0.2);
+    ctx.lineTo(cx, 308);
+    ctx.closePath();
+    ctx.fillStyle = '#2f9a55'; ctx.fill();
+    ctx.lineWidth = 10; ctx.strokeStyle = '#fff6dc'; ctx.stroke();
+    iconPath(ctx, 'bag', cx - 50, cy - 74, 100, '#fff6dc', 9);
+    ctx.fillStyle = '#fff6dc'; ctx.font = '700 46px Oswald, Arial Narrow, Arial'; ctx.textAlign = 'center';
+    ctx.fillText('SHOP', cx, cy + 82);
+  });
+  const pin = new THREE.Sprite(new THREE.SpriteMaterial({ map: pinTex, depthTest: false, depthWrite: false, transparent: true }));
+  pin.center.set(0.5, 0);
+  pin.renderOrder = 990;
+  pin.frustumCulled = false;
+  const top = g.localToWorld(new THREE.Vector3(0, 3.6, D / 2 + 0.1));
+  root.add(pin);
+  G.world.shop = { group: g, pin, top, keeperSpot: g.localToWorld(new THREE.Vector3(-0.3, 0.12, -0.25)), ry: SHOP_POS.ry };
+}
+
 function buildCarport(root, b) {
   const x0 = 13.2, z0 = 8.2;
   for (const [dx, dz] of [[-2, -3], [2, -3], [-2, 3], [2, 3]]) {
@@ -909,6 +1017,7 @@ export function buildWorld(scene) {
   buildWatchtower(root, b);
   buildProps(root, b);
   buildCarport(root, b);
+  buildShop(root);
   b.build(root);
   // play-area boundary
   addBoxCollider(1, -10.6, 40, 0.3, 0, 'bound');

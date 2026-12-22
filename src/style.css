@@ -61,6 +61,22 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-f
 #xp-fill { height: 100%; width: 0; background: var(--cream); transition: width .6s; }
 #clock { margin-top: 6px; font-size: 13px; letter-spacing: 2px; opacity: .8; }
 
+#shop-btn { pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; padding: 5px 9px 5px 8px; border-radius: 8px; background: rgba(23,58,38,.82); border: 1px solid rgba(255,201,74,.75); color: var(--cream); font-size: 15px; letter-spacing: 2px; position: relative; transition: transform .15s, background .15s; }
+#shop-btn:hover { background: rgba(35,84,55,.95); transform: translateY(-1px); }
+#shop-btn svg { width: 22px; height: 22px; fill: none; stroke: var(--gold); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+#shop-btn b { min-width: 20px; padding: 0 5px; border: 1px solid rgba(255,255,255,.6); border-radius: 4px; font-size: 12px; font-weight: 600; text-align: center; }
+#shop-btn.afford::after { content: ''; position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 2px rgba(0,0,0,.5), 0 0 10px var(--green); animation: shopDot 1.2s ease-in-out infinite alternate; }
+@keyframes shopDot { to { transform: scale(1.35); } }
+body.touch #shop-btn b { display: none; }
+.slot .price { position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%); font-size: 11px; letter-spacing: .5px; color: var(--gold); white-space: nowrap; }
+.slot.locked .price { opacity: 1; }
+.slot:not(.locked) .price { display: none; }
+.item.focus { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold), 0 0 26px rgba(255,201,74,.35); animation: focusIn .5s ease-out; }
+@keyframes focusIn { from { transform: scale(.96); } }
+.item .it-head { display: flex; align-items: center; gap: 10px; }
+.item .it-head svg { flex: none; width: 34px; height: 34px; fill: none; stroke: var(--gold); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.item .slotkey { font-size: 12px; opacity: .65; letter-spacing: 1px; }
+
 #crosshair { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: rgba(255,255,255,.85); box-shadow: 0 0 3px rgba(0,0,0,.8); transition: transform .12s; }
 #crosshair.active { transform: scale(1.9); background: var(--gold); }
 #prompt { position: absolute; left: 50%; top: calc(50% + 26px); transform: translateX(-50%); font-size: 16px; letter-spacing: 1px; white-space: nowrap; text-shadow: 0 1px 4px rgba(0,0,0,.95); }
@@ -79,7 +95,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-f
 .slot.active { border-color: var(--gold); background: rgba(40,34,18,.7); transform: translateY(-4px); }
 .slot.active svg { stroke: var(--gold); opacity: 1; }
 .slot.active .nm { opacity: .9; }
-.slot.locked { opacity: .3; }
+.slot.locked { border-style: dashed; background: rgba(12,14,13,.45); }
+.slot.locked svg, .slot.locked .k { opacity: .3; }
+.slot.locked svg { transform: translateY(-5px); }
 
 #toasts { position: absolute; right: 22px; top: 150px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .toast { padding: 6px 12px; background: rgba(12,14,13,.75); border-right: 3px solid var(--gold); font-size: 15px; letter-spacing: .5px; animation: toastIn .25s ease-out, toastOut .4s ease-in forwards 2.6s; }
@@ -321,7 +339,8 @@ body.touch #subtitle { bottom: 124px; }
 .g-ui svg { width: 52px; height: 52px; }
 .g-ui.up { flex-direction: column-reverse; }
 .g-ui.up svg { transform: rotate(180deg); }
-.g-ui span { display: flex; }
+.g-ui > span { display: flex; align-items: center; gap: 6px; }
+.g-ui > span > span { padding: 4px 10px; border-radius: 999px; background: rgba(16,14,8,.88); border: 2px solid #ffc94a; color: #ffc94a; font-size: 15px; letter-spacing: 2px; white-space: nowrap; }
 .g-ring { border: 3px solid #ffc94a; border-radius: 10px; box-shadow: 0 0 0 3px rgba(26,18,6,.55), 0 0 22px rgba(255,201,74,.8); animation: gring .8s ease-in-out infinite alternate; }
 .g-pop { left: 50% !important; top: 42% !important; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; background: rgba(48,150,72,.92);
   color: #fff; font-size: 72px; line-height: 110px; text-align: center; font-weight: 700; box-shadow: 0 0 40px rgba(80,220,120,.7); opacity: 0; }
